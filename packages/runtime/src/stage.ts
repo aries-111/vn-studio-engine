@@ -111,6 +111,28 @@ export class PixiStageRenderer {
     this.charLayer.sortableChildren = true;
   }
 
+  /**
+   * Capture the current PixiJS stage as a compact 16:9 JPEG data URL for save slot thumbnails.
+   */
+  captureThumbnail(targetWidth = 320, targetHeight = 180): string | null {
+    if (!this.app || this.destroyed) return null;
+    try {
+      const extracted = this.app.renderer.extract.canvas(this.app.stage) as HTMLCanvasElement;
+      const thumb = document.createElement('canvas');
+      thumb.width = targetWidth;
+      thumb.height = targetHeight;
+      const ctx = thumb.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = '#0b1020';
+      ctx.fillRect(0, 0, targetWidth, targetHeight);
+      ctx.drawImage(extracted, 0, 0, targetWidth, targetHeight);
+      return thumb.toDataURL('image/jpeg', 0.72);
+    } catch (err) {
+      console.error('[VN Studio] Failed to capture stage thumbnail:', err);
+      return null;
+    }
+  }
+
   destroy(): void {
     this.destroyed = true;
     if (this.app) {

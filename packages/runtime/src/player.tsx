@@ -20,10 +20,17 @@ interface BacklogEntry {
   text: string;
 }
 
+const SAVE_SLOT_COUNT = 6;
+
 interface SaveSlotData {
+  slotId: number;
   sceneId: string;
+  sceneTitle: string;
   blockId: string;
+  speakerName: string;
+  dialoguePreview: string;
   vars: Record<string, string | number | boolean>;
+  thumbnail: string | null;
   savedAt: string;
 }
 
@@ -115,9 +122,20 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   const [autoPlay, setAutoPlay] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showBacklog, setShowBacklog] = useState(false);
+  const [saveModalMode, setSaveModalMode] = useState<'save' | 'load' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [finished, setFinished] = useState(initialStop === null);
   const audioRef = useRef<VnAudioManager | null>(null);
+
+  const slotsStorageKey = `vn_saves_${bundle.project.id}`;
+  const [saveSlots, setSaveSlots] = useState<Record<number, SaveSlotData>>(() => {
+    try {
+      const raw = localStorage.getItem(slotsStorageKey);
+      return raw ? (JSON.parse(raw) as Record<number, SaveSlotData>) : {};
+    } catch {
+      return {};
+    }
+  });
 
   useEffect(() => {
     const manager = new VnAudioManager();
@@ -300,8 +318,11 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (showBacklog) setShowBacklog(false);
+        if (saveModalMode) setSaveModalMode(null);
+        else if (showBacklog) setShowBacklog(false);
         else onExit?.();
+      } else if (saveModalMode) {
+        return;
       } else if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         advance();
@@ -314,20 +335,70 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [advance, rollback, showBacklog, onExit]);
+  }, [advance, rollback, showBacklog, saveModalMode, onExit]);
+
+  const buildSavePayload = (slotId: number): SaveSlotData | null => {
+    if (!cursor) return null;
+    const sceneTitle = bundle.scenes[cursor.sceneId]?.title ?? cursor.sceneId;
+    const preview = (rawSnapshot.dialogue?.text ?? '（場景畫面）').slice(0, 36);
+    const thumbnail = rendererRef.current?.captureThumbnail(320, 180) ?? null;
+    return {
+      slotId,
+      sceneId: cursor.sceneId,
+      sceneTitle,
+      blockId: cursor.blockId,
+      speakerName: rawSnapshot.dialogue?.speakerName ?? '',
+      dialoguePreview: preview,
+      vars,
+      thumbnail,
+      savedAt: new Date().toLocaleString(),
+    };
+  };
+
+  const persistSlots = (next: Record<number, SaveSlotData>) => {
+    setSaveSlots(next);
+    try {
+      localStorage.setItem(slotsStorageKey, JSON.stringify(next));
+    } catch {
+      showToast('瀏覽器儲存空間不足，請刪除舊存檔');
+    }
+  };
+
+  const handleSaveToSlot = (slotId: number) => {
+    const payload = buildSavePayload(slotId);
+    if (!payload) return;
+    persistSlots({ ...saveSlots, [slotId]: payload });
+    showToast(`已存檔至欄位 ${String(slotId).padStart(2, '0')}`);
+  };
+
+  const handleLoadFromSlot = (slotId: number) => {
+    const data = saveSlots[slotId];
+    if (!data) {
+      showToast('此存檔欄位為空');
+      return;
+    }
+    setVars(data.vars ?? {});
+    setFinished(false);
+    setCursor({ sceneId: data.sceneId, blockId: data.blockId });
+    setHistory([{ sceneId: data.sceneId, blockId: data.blockId }]);
+    setSaveModalMode(null);
+    showToast(`已讀取欄位 ${String(slotId).padStart(2, '0')}`);
+  };
+
+  const handleDeleteSlot = (slotId: number) => {
+    const next = { ...saveSlots };
+    delete next[slotId];
+    persistSlots(next);
+    showToast(`已刪除欄位 ${String(slotId).padStart(2, '0')}`);
+  };
 
   const saveKey = `vn_quicksave_${bundle.project.id}`;
 
   const handleQuickSave = () => {
-    if (!cursor) return;
-    const payload: SaveSlotData = {
-      sceneId: cursor.sceneId,
-      blockId: cursor.blockId,
-      vars,
-      savedAt: new Date().toLocaleTimeString(),
-    };
+    const payload = buildSavePayload(0);
+    if (!payload) return;
     localStorage.setItem(saveKey, JSON.stringify(payload));
-    showToast(`已快速存檔 (${payload.savedAt})`);
+    showToast(`已快速存檔 (${new Date().toLocaleTimeString()})`);
   };
 
   const handleQuickLoad = () => {
@@ -342,7 +413,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
       setFinished(false);
       setCursor({ sceneId: parsed.sceneId, blockId: parsed.blockId });
       setHistory([{ sceneId: parsed.sceneId, blockId: parsed.blockId }]);
-      showToast(`已讀取存檔 (${parsed.savedAt})`);
+      showToast(`已讀取快存 (${parsed.savedAt})`);
     } catch {
       showToast('存檔格式損毀');
     }
@@ -370,6 +441,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     } else if (actionType === 'quick_save') handleQuickSave();
     else if (actionType === 'quick_load') handleQuickLoad();
     else if (actionType === 'open_screen' && target === 'backlog') setShowBacklog(true);
+    else if (actionType === 'open_screen' && target === 'save_load') setSaveModalMode('save');
     else if (actionType === 'select_choice' && rawSnapshot.choices) {
       const chosen =
         rawSnapshot.choices.find((c) => c.jumpToSceneId === target) ?? rawSnapshot.choices[0];
@@ -473,6 +545,34 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
             }}
           >
             AUTO {autoPlay ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSaveModalMode((m) => (m === 'save' ? null : 'save'))}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 6,
+              backgroundColor: saveModalMode === 'save' ? '#e11d48' : '#1e293b',
+              color: '#f8fafc',
+              border: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            💾 存檔
+          </button>
+          <button
+            type="button"
+            onClick={() => setSaveModalMode((m) => (m === 'load' ? null : 'load'))}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 6,
+              backgroundColor: saveModalMode === 'load' ? '#0284c7' : '#1e293b',
+              color: '#f8fafc',
+              border: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            📂 讀檔
           </button>
           <button
             type="button"
@@ -712,6 +812,224 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
                   <div style={{ fontSize: 15, color: '#e2e8f0', lineHeight: 1.6 }}>{item.text}</div>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* 6-Slot Thumbnail Save / Load Modal */}
+        {saveModalMode && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              inset: 24,
+              backgroundColor: 'rgba(15, 23, 42, 0.96)',
+              border: '1px solid #334155',
+              borderRadius: 16,
+              padding: 24,
+              zIndex: 75,
+              display: 'flex',
+              flexDirection: 'column',
+              color: '#f8fafc',
+              cursor: 'default',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 18,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => setSaveModalMode('save')}
+                  style={{
+                    padding: '6px 16px',
+                    borderRadius: 8,
+                    border: 'none',
+                    fontWeight: 700,
+                    fontSize: 14,
+                    cursor: 'pointer',
+                    backgroundColor: saveModalMode === 'save' ? '#f43f5e' : '#1e293b',
+                    color: saveModalMode === 'save' ? '#0f172a' : '#cbd5e1',
+                  }}
+                >
+                  存檔 (SAVE)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSaveModalMode('load')}
+                  style={{
+                    padding: '6px 16px',
+                    borderRadius: 8,
+                    border: 'none',
+                    fontWeight: 700,
+                    fontSize: 14,
+                    cursor: 'pointer',
+                    backgroundColor: saveModalMode === 'load' ? '#38bdf8' : '#1e293b',
+                    color: saveModalMode === 'load' ? '#0f172a' : '#cbd5e1',
+                  }}
+                >
+                  讀檔 (LOAD)
+                </button>
+                <span style={{ fontSize: 12, color: '#94a3b8', marginLeft: 8 }}>
+                  {saveModalMode === 'save'
+                    ? '點擊任一欄位即可擷取目前畫面縮圖並存檔'
+                    : '點擊已有紀錄的欄位立即讀取'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveModalMode(null)}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: 8,
+                  backgroundColor: '#334155',
+                  color: '#f8fafc',
+                  border: 'none',
+                  cursor: 'pointer',
+                }}
+              >
+                關閉 (Esc)
+              </button>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                overflowY: 'auto',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: 16,
+                alignContent: 'start',
+              }}
+            >
+              {Array.from({ length: SAVE_SLOT_COUNT }, (_, idx) => {
+                const slotId = idx + 1;
+                const data = saveSlots[slotId];
+                const isClickable = saveModalMode === 'save' || Boolean(data);
+
+                return (
+                  <div
+                    key={slotId}
+                    onClick={() => {
+                      if (saveModalMode === 'save') handleSaveToSlot(slotId);
+                      else if (data) handleLoadFromSlot(slotId);
+                    }}
+                    style={{
+                      borderRadius: 12,
+                      border: data
+                        ? '1px solid rgba(148, 163, 184, 0.35)'
+                        : '1px dashed rgba(100, 116, 139, 0.5)',
+                      backgroundColor: '#0f172a',
+                      overflow: 'hidden',
+                      cursor: isClickable ? 'pointer' : 'not-allowed',
+                      opacity: saveModalMode === 'load' && !data ? 0.5 : 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
+                  >
+                    {/* 16:9 Thumbnail Area */}
+                    <div
+                      style={{
+                        position: 'relative',
+                        width: '100%',
+                        aspectRatio: '16 / 9',
+                        backgroundColor: '#020617',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {data?.thumbnail ? (
+                        <img
+                          src={data.thumbnail}
+                          alt={`Slot ${slotId}`}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: 12, color: '#475569' }}>
+                          {data ? '無縮圖' : '空白存檔槽'}
+                        </span>
+                      )}
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: 8,
+                          left: 8,
+                          padding: '2px 8px',
+                          borderRadius: 6,
+                          backgroundColor: 'rgba(2, 6, 23, 0.8)',
+                          color: '#38bdf8',
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      >
+                        SLOT {String(slotId).padStart(2, '0')}
+                      </span>
+                      {data && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteSlot(slotId);
+                          }}
+                          style={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            padding: '2px 8px',
+                            borderRadius: 6,
+                            backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                            color: '#fda4af',
+                            fontSize: 11,
+                            border: '1px solid rgba(244, 63, 94, 0.4)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          刪除
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Slot Metadata */}
+                    <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: data ? '#f8fafc' : '#64748b',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {data ? data.sceneTitle : '— 尚無存檔資料 —'}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: '#94a3b8',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {data
+                          ? `${data.speakerName ? `${data.speakerName}：` : ''}${data.dialoguePreview}`
+                          : '點擊此處建立新存檔'}
+                      </div>
+                      <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                        {data ? data.savedAt : ''}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
