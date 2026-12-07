@@ -7,11 +7,12 @@ import {
   Lock,
   Plus,
   Trash2,
+  Type,
   Unlock,
 } from 'lucide-react';
 import { reconstructStageState, type StageSnapshot } from '@vn-engine/runtime';
 import type { UiAnchor, UiNode, UiScreenId } from '@vn-engine/schema';
-import { importLocalImage } from '../services/projectIo';
+import { importLocalFont, importLocalImage } from '../services/projectIo';
 import { useEditorStore, type UiMockPreset } from '../store/editorStore';
 import { StageCanvas } from './StageCanvas';
 
@@ -82,8 +83,22 @@ export const UiWorkspace: React.FC = () => {
     addUiNode,
     duplicateUiNode,
     deleteUiNode,
+    addImportedFont,
+    deleteFontAsset,
+    setPrimaryFont,
     setStatusMessage,
   } = useEditorStore();
+
+  const handleImportFont = async () => {
+    try {
+      const f = await importLocalFont(projectDir);
+      if (f) {
+        addImportedFont(f.label, f.assetUrl);
+      }
+    } catch (err) {
+      setStatusMessage(`匯入字型失敗：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
 
   const screen = bundle.uiScreens[activeUiScreenId];
   const selectedNode = findNode(screen.nodes, selectedUiNodeId);
@@ -323,6 +338,70 @@ export const UiWorkspace: React.FC = () => {
             <div className="text-xs text-slate-500">點擊上方按鈕新增第一個 UI 元件</div>
           ) : (
             <div className="space-y-0.5">{screen.nodes.map((n) => renderLayerRow(n))}</div>
+          )}
+        </div>
+
+        {/* Custom Font Library */}
+        <div className="p-3 border-t border-slate-800">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              自訂字型庫 (Fonts)
+            </span>
+            <button
+              type="button"
+              onClick={handleImportFont}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-violet-300 transition"
+              title="匯入 .ttf / .otf / .woff / .woff2 字型檔"
+            >
+              <Type className="w-3 h-3" />
+              匯入字型
+            </button>
+          </div>
+          {(bundle.fonts ?? []).length === 0 ? (
+            <div className="text-[11px] text-slate-500">
+              支援匯入 TTF / OTF / WOFF2，匯入後自動套用為全域字型
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {(bundle.fonts ?? []).map((f) => {
+                const isPrimary = bundle.uiTheme.primaryFont.includes(f.family);
+                return (
+                  <div
+                    key={f.id}
+                    className="flex items-center justify-between gap-1 rounded bg-slate-800/70 px-2 py-1.5 text-xs text-slate-200"
+                  >
+                    <span
+                      className="truncate flex-1"
+                      style={{ fontFamily: `"${f.family}", sans-serif` }}
+                      title={f.label}
+                    >
+                      {f.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPrimaryFont(`"${f.family}", "Noto Sans TC", "Microsoft JhengHei", sans-serif`)
+                      }
+                      className={`px-1.5 py-0.5 rounded text-[10px] shrink-0 transition ${
+                        isPrimary
+                          ? 'bg-violet-500/25 text-violet-200 border border-violet-400/40'
+                          : 'bg-slate-900 hover:bg-slate-700 text-slate-300'
+                      }`}
+                    >
+                      {isPrimary ? '全域中' : '設全域'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteFontAsset(f.id)}
+                      title="刪除此字型"
+                      className="p-0.5 rounded text-slate-500 hover:text-rose-400 shrink-0"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
       </aside>
@@ -741,6 +820,31 @@ export const UiWorkspace: React.FC = () => {
             {/* Typography */}
             <div className="space-y-2 pb-3 border-b border-slate-800">
               <div className="text-xs text-slate-400">字體排版</div>
+              <label className="block text-xs text-slate-400">
+                字型 (Font Family)
+                <select
+                  value={selectedNode.style.fontFamily ?? ''}
+                  onChange={(e) =>
+                    updateUiNode(selectedNode.id, (n) => {
+                      n.style.fontFamily = e.target.value || undefined;
+                    })
+                  }
+                  className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
+                >
+                  <option value="">（跟隨全域主題字型）</option>
+                  <option value='"Noto Sans TC", "Microsoft JhengHei", sans-serif'>
+                    系統預設黑體
+                  </option>
+                  <option value='"Noto Serif TC", "PMingLiU", serif'>
+                    系統明體 / 襯線體
+                  </option>
+                  {(bundle.fonts ?? []).map((f) => (
+                    <option key={f.id} value={`"${f.family}", sans-serif`}>
+                      自訂：{f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-xs text-slate-400">
                   字號 (px)

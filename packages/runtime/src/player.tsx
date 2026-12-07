@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChoiceOption, VnProjectBundle } from '@vn-engine/schema';
 import { VnAudioManager } from './audio.js';
+import { useLoadProjectFonts } from './fonts.js';
 import { PixiStageRenderer } from './stage.js';
 import { reconstructStageState, type StageSnapshot } from './state.js';
 import { UiLayerRenderer } from './ui-renderer.js';
@@ -101,6 +102,8 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
 
   const designW = bundle.project.resolution.width;
   const designH = bundle.project.resolution.height;
+
+  useLoadProjectFonts(bundle.fonts);
 
   // Resolve initial playback stop
   const initialStop = useMemo(() => {

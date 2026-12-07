@@ -3,6 +3,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   type AudioAssetDef,
   type BackgroundDef,
+  type FontAssetDef,
   type ProjectConfig,
 } from './project.js';
 import type { SceneFile } from './story.js';
@@ -13,6 +14,7 @@ export interface VnProjectBundle {
   characters: CharacterDef[];
   backgrounds: BackgroundDef[];
   audioAssets: AudioAssetDef[];
+  fonts: FontAssetDef[];
   scenes: Record<string, SceneFile>;
   graphPositions?: Record<string, { x: number; y: number }>;
   uiTheme: UiTheme;
@@ -79,6 +81,7 @@ export function createSampleProject(): VnProjectBundle {
     },
     backgrounds: [...SAMPLE_BACKGROUNDS],
     audioAssets: [],
+    fonts: [],
     characters: [
       {
         id: 'char_lin',

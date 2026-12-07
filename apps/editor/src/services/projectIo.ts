@@ -48,6 +48,10 @@ function guessMimeType(filePath: string): string {
     wav: 'audio/wav',
     m4a: 'audio/mp4',
     flac: 'audio/flac',
+    ttf: 'font/ttf',
+    otf: 'font/otf',
+    woff: 'font/woff',
+    woff2: 'font/woff2',
   };
   return map[ext] ?? 'application/octet-stream';
 }
@@ -139,6 +143,12 @@ async function mapBundleAssetsAsync(
       asset: await mapper(a.asset),
     }))
   );
+  const fonts = await Promise.all(
+    (bundle.fonts ?? []).map(async (f) => ({
+      ...f,
+      asset: await mapper(f.asset),
+    }))
+  );
   const characters = await Promise.all(
     bundle.characters.map(async (ch) => ({
       ...ch,
@@ -185,6 +195,7 @@ async function mapBundleAssetsAsync(
     ...bundle,
     backgrounds,
     audioAssets,
+    fonts,
     characters,
     uiScreens,
     scenes,
@@ -262,6 +273,7 @@ export async function openProjectFromDisk(): Promise<{
       characters: parsed.characters ?? [],
       backgrounds: parsed.backgrounds ?? [],
       audioAssets: parsed.audioAssets ?? [],
+      fonts: parsed.fonts ?? [],
       scenes: parsed.scenes ?? fallback.scenes,
       graphPositions: parsed.graphPositions ?? {},
       uiTheme: parsed.uiTheme ?? fallback.uiTheme,
@@ -285,6 +297,7 @@ export async function openProjectFromDisk(): Promise<{
       ...parsed,
       audioAssets: parsed.audioAssets ?? [],
       backgrounds: parsed.backgrounds ?? [],
+      fonts: parsed.fonts ?? [],
     },
     projectDir: null,
   };
@@ -416,6 +429,50 @@ export async function importLocalAudio(
   }
 
   const file = await pickBrowserFile('audio/mpeg,audio/ogg,audio/wav,audio/mp4,audio/*');
+  if (!file) return null;
+  return {
+    label: file.name.replace(/\.[^.]+$/, ''),
+    assetUrl: await readFileAsDataUrl(file),
+  };
+}
+
+export async function importLocalFont(
+  currentProjectDir: string | null
+): Promise<ImportedAssetResult | null> {
+  if (isTauriEnv()) {
+    const selected = await open({
+      multiple: false,
+      title: '選擇自訂字型檔 (.ttf / .otf / .woff / .woff2)',
+      filters: [{ name: 'Fonts', extensions: ['ttf', 'otf', 'woff', 'woff2'] }],
+    });
+    if (!selected || typeof selected !== 'string') return null;
+
+    if (currentProjectDir) {
+      const res = await invoke<{
+        relativePath: string;
+        absolutePath: string;
+        label: string;
+      }>('import_font_asset', {
+        projectDir: currentProjectDir,
+        sourcePath: selected,
+      });
+      const blobUrl = await loadTauriFileAsBlobUrl(res.absolutePath, res.relativePath);
+      return {
+        label: res.label,
+        assetUrl: blobUrl,
+        relativePath: res.relativePath,
+      };
+    }
+
+    const fileName = selected.split(/[\\/]/).pop() ?? 'font';
+    const blobUrl = await loadTauriFileAsBlobUrl(selected);
+    return {
+      label: fileName.replace(/\.[^.]+$/, ''),
+      assetUrl: blobUrl,
+    };
+  }
+
+  const file = await pickBrowserFile('.ttf,.otf,.woff,.woff2,font/*');
   if (!file) return null;
   return {
     label: file.name.replace(/\.[^.]+$/, ''),

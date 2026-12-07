@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { VnPlayer } from '@vn-engine/runtime';
+import { useLoadProjectFonts, VnPlayer } from '@vn-engine/runtime';
 import { TopBar } from './components/TopBar';
 import { ScriptWorkspace } from './components/ScriptWorkspace';
 import { StoryGraphWorkspace } from './components/StoryGraphWorkspace';
@@ -14,6 +14,8 @@ export const App: React.FC = () => {
   const stopPlay = useEditorStore((s) => s.stopPlay);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
+
+  useLoadProjectFonts(bundle.fonts);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

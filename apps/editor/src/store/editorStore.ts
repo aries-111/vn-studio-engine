@@ -83,6 +83,9 @@ interface EditorState {
   deleteBackground: (backgroundId: string) => void;
   addImportedAudio: (category: AudioCategory, label: string, asset: string) => void;
   deleteAudioAsset: (audioId: string) => void;
+  addImportedFont: (label: string, asset: string) => void;
+  deleteFontAsset: (fontId: string) => void;
+  setPrimaryFont: (fontFamily: string) => void;
   addCharacterWithPose: (name: string, poseLabel: string, asset: string) => void;
   deleteCharacter: (characterId: string) => void;
   addPoseToCharacter: (characterId: string, poseLabel: string, asset: string) => void;
@@ -559,6 +562,36 @@ export const useEditorStore = create<EditorState>((set) => {
         draft.audioAssets = draft.audioAssets.filter((a) => a.id !== audioId);
       });
       set({ statusMessage: '已刪除音訊資源' });
+    },
+
+    addImportedFont: (label, asset) => {
+      const id = `font_${Date.now().toString(36)}`;
+      const family = `VNFont_${id}`;
+      mutateBundle((draft) => {
+        draft.fonts = draft.fonts ?? [];
+        draft.fonts.push({ id, label, family, asset });
+        // Automatically apply newly imported font as the global primary font for instant feedback
+        draft.uiTheme.primaryFont = `"${family}", "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
+      });
+      set({ statusMessage: `已匯入並套用字型：${label}` });
+    },
+
+    deleteFontAsset: (fontId) => {
+      mutateBundle((draft) => {
+        const target = (draft.fonts ?? []).find((f) => f.id === fontId);
+        draft.fonts = (draft.fonts ?? []).filter((f) => f.id !== fontId);
+        if (target && draft.uiTheme.primaryFont.includes(target.family)) {
+          draft.uiTheme.primaryFont = '"Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif';
+        }
+      });
+      set({ statusMessage: '已刪除字型資源' });
+    },
+
+    setPrimaryFont: (fontFamily) => {
+      mutateBundle((draft) => {
+        draft.uiTheme.primaryFont = fontFamily;
+      });
+      set({ statusMessage: '已更新全域預設字型' });
     },
 
     addCharacterWithPose: (name, poseLabel, asset) => {

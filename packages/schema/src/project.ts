@@ -40,9 +40,17 @@ export const AudioAssetDefSchema = z.object({
   asset: z.string().min(1),
 });
 
+export const FontAssetDefSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  family: z.string().min(1),
+  asset: z.string().min(1),
+});
+
 export type Resolution = z.infer<typeof ResolutionSchema>;
 export type VariableDef = z.infer<typeof VariableDefSchema>;
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
 export type BackgroundDef = z.infer<typeof BackgroundDefSchema>;
 export type AudioCategory = z.infer<typeof AudioCategorySchema>;
 export type AudioAssetDef = z.infer<typeof AudioAssetDefSchema>;
+export type FontAssetDef = z.infer<typeof FontAssetDefSchema>;

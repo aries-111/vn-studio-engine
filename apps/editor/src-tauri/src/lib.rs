@@ -54,6 +54,9 @@ fn save_project_dir(dir_path: String, bundle_json: String) -> Result<(), String>
     if let Some(audio_assets) = obj.get("audioAssets") {
         write_pretty_json(&root.join("audio.json"), audio_assets)?;
     }
+    if let Some(fonts) = obj.get("fonts") {
+        write_pretty_json(&root.join("fonts.json"), fonts)?;
+    }
     if let Some(ui_theme) = obj.get("uiTheme") {
         write_pretty_json(&root.join("ui").join("theme.json"), ui_theme)?;
     }
@@ -90,6 +93,7 @@ fn load_project_dir(dir_path: String) -> Result<String, String> {
     let characters = read_json_file(&root.join("characters.json")).unwrap_or(Value::Array(vec![]));
     let backgrounds = read_json_file(&root.join("backgrounds.json")).unwrap_or(Value::Array(vec![]));
     let audio_assets = read_json_file(&root.join("audio.json")).unwrap_or(Value::Array(vec![]));
+    let fonts = read_json_file(&root.join("fonts.json")).unwrap_or(Value::Array(vec![]));
     let graph_positions =
         read_json_file(&root.join("story").join("graph.json")).unwrap_or(Value::Object(Map::new()));
     let ui_theme = read_json_file(&root.join("ui").join("theme.json"))?;
@@ -127,6 +131,7 @@ fn load_project_dir(dir_path: String) -> Result<String, String> {
     out.insert("characters".to_string(), characters);
     out.insert("backgrounds".to_string(), backgrounds);
     out.insert("audioAssets".to_string(), audio_assets);
+    out.insert("fonts".to_string(), fonts);
     out.insert("graphPositions".to_string(), graph_positions);
     out.insert("uiTheme".to_string(), ui_theme);
     out.insert("uiScreens".to_string(), Value::Object(ui_screens));
@@ -161,6 +166,12 @@ fn import_audio_asset(
         _ => return Err(format!("Unsupported audio channel: {}", channel)),
     };
     copy_asset_file(&project_dir, &format!("assets/audio/{}", safe_channel), &source_path)
+}
+
+/// Copy an external font file (.ttf / .otf / .woff / .woff2) into `<project_dir>/assets/fonts/`.
+#[tauri::command]
+fn import_font_asset(project_dir: String, source_path: String) -> Result<ImportedAsset, String> {
+    copy_asset_file(&project_dir, "assets/fonts", &source_path)
 }
 
 fn copy_asset_file(
@@ -230,6 +241,7 @@ pub fn run() {
             load_project_dir,
             import_image_asset,
             import_audio_asset,
+            import_font_asset,
             read_local_file_bytes
         ])
         .run(tauri::generate_context!())
