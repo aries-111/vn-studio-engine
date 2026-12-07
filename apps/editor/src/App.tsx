@@ -61,6 +61,7 @@ export const App: React.FC = () => {
           bundle={bundle}
           initialSceneId={playSession.sceneId}
           initialBlockId={playSession.blockId}
+          startAtTitle={playSession.startAtTitle}
           onExit={stopPlay}
         />
       )}

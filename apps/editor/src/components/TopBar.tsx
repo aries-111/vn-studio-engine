@@ -153,9 +153,19 @@ export const TopBar: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => startPlay(activeSceneId, selectedBlockId)}
+          onClick={() => startPlay(bundle.project.startSceneId, null, true)}
+          title="從標題主選單開始完整試玩"
+          className="ml-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold text-xs transition"
+        >
+          <Play className="w-3.5 h-3.5 fill-current" />
+          從標題試玩
+        </button>
+
+        <button
+          type="button"
+          onClick={() => startPlay(activeSceneId, selectedBlockId, false)}
           title="從當前選中句即時試玩"
-          className="ml-1 flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition"
         >
           <Play className="w-3.5 h-3.5 fill-current" />
           從此句試玩

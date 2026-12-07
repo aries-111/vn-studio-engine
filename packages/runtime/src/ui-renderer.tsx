@@ -288,8 +288,9 @@ export const UiLayerRenderer: React.FC<UiLayerRendererProps> = ({
             justifyContent: 'center',
           }}
           onPointerDown={handlePointerDown}
-          onClick={() => {
+          onClick={(e) => {
             if (!onStartDragNode && node.action) {
+              e.stopPropagation();
               onAction?.(node.action.type, node.action.target);
             }
           }}

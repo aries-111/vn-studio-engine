@@ -9,6 +9,8 @@ export interface VnPlayerProps {
   bundle: VnProjectBundle;
   initialSceneId?: string;
   initialBlockId?: string | null;
+  /** When true, launches into the Title Screen first instead of jumping straight into a scene */
+  startAtTitle?: boolean;
   onExit?: () => void;
 }
 
@@ -89,6 +91,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   bundle,
   initialSceneId,
   initialBlockId,
+  startAtTitle = false,
   onExit,
 }) => {
   const outerRef = useRef<HTMLDivElement>(null);
@@ -110,6 +113,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     return findNextStopBlockId(bundle, startSceneId, startIdx);
   }, [bundle, initialSceneId, initialBlockId]);
 
+  const [isOnTitle, setIsOnTitle] = useState(startAtTitle);
   const [cursor, setCursor] = useState<{ sceneId: string; blockId: string } | null>(initialStop);
   const [history, setHistory] = useState<{ sceneId: string; blockId: string }[]>(
     initialStop ? [initialStop] : []
@@ -124,7 +128,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   const [showBacklog, setShowBacklog] = useState(false);
   const [saveModalMode, setSaveModalMode] = useState<'save' | 'load' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [finished, setFinished] = useState(initialStop === null);
+  const [finished, setFinished] = useState(!startAtTitle && initialStop === null);
   const audioRef = useRef<VnAudioManager | null>(null);
 
   const slotsStorageKey = `vn_saves_${bundle.project.id}`;
@@ -160,8 +164,23 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  // Compute full stage snapshot at current cursor
+  // Compute full stage snapshot at current cursor (or clean Title backdrop when on Title Screen)
   const rawSnapshot: StageSnapshot = useMemo(() => {
+    if (isOnTitle) {
+      const startScene = bundle.scenes[bundle.project.startSceneId];
+      const firstBgBlock = startScene?.blocks.find((b) => b.type === 'scene_setup' && b.bg?.asset);
+      const titleBg =
+        (firstBgBlock?.type === 'scene_setup' ? firstBgBlock.bg?.asset : null) ??
+        bundle.backgrounds[0]?.asset ??
+        null;
+      return {
+        backgroundAsset: titleBg,
+        bgmAsset: null,
+        characters: [],
+        dialogue: null,
+        choices: null,
+      };
+    }
     if (!cursor) {
       return { backgroundAsset: null, bgmAsset: null, characters: [], dialogue: null, choices: null };
     }
@@ -176,17 +195,18 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
       bundle.project.resolution,
       bundle.project.autoFocusSpeaker
     );
-  }, [bundle, cursor]);
+  }, [bundle, cursor, isOnTitle]);
 
   const fullText = rawSnapshot.dialogue?.text ?? '';
-  const isTyping = rawSnapshot.dialogue !== null && typedCount < fullText.length;
+  const isTyping = !isOnTitle && rawSnapshot.dialogue !== null && typedCount < fullText.length;
 
   // Reset typewriter and trigger Voice/SE when cursor changes
   useEffect(() => {
+    if (isOnTitle) return;
     setTypedCount(0);
     audioRef.current?.playVoice(rawSnapshot.dialogue?.voice);
     audioRef.current?.playSe(rawSnapshot.dialogue?.se);
-  }, [cursor?.sceneId, cursor?.blockId]);
+  }, [cursor?.sceneId, cursor?.blockId, isOnTitle]);
 
   // Sync BGM channel with stage snapshot
   useEffect(() => {
@@ -274,7 +294,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   }, [displaySnapshot]);
 
   const advance = useCallback(() => {
-    if (showBacklog || finished || !cursor) return;
+    if (isOnTitle || showBacklog || saveModalMode || finished || !cursor) return;
     if (rawSnapshot.choices && rawSnapshot.choices.length > 0) return;
 
     if (isTyping) {
@@ -295,16 +315,16 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
 
     setCursor(nextStop);
     setHistory((prev) => [...prev, nextStop]);
-  }, [showBacklog, finished, cursor, rawSnapshot.choices, isTyping, fullText.length, bundle]);
+  }, [isOnTitle, showBacklog, saveModalMode, finished, cursor, rawSnapshot.choices, isTyping, fullText.length, bundle]);
 
   const rollback = useCallback(() => {
-    if (history.length <= 1) return;
+    if (isOnTitle || history.length <= 1) return;
     setAutoPlay(false);
     setFinished(false);
     const nextHist = history.slice(0, -1);
     setHistory(nextHist);
     setCursor(nextHist[nextHist.length - 1]);
-  }, [history]);
+  }, [isOnTitle, history]);
 
   // Auto-play timer
   useEffect(() => {
@@ -371,6 +391,24 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     showToast(`已存檔至欄位 ${String(slotId).padStart(2, '0')}`);
   };
 
+  const handleStartNewGame = () => {
+    const startStop = findNextStopBlockId(bundle, bundle.project.startSceneId, 0);
+    setVars(Object.fromEntries(bundle.project.variables.map((v) => [v.id, v.defaultValue])));
+    setAutoPlay(false);
+    setShowBacklog(false);
+    setSaveModalMode(null);
+    setIsOnTitle(false);
+    if (!startStop) {
+      setCursor(null);
+      setHistory([]);
+      setFinished(true);
+      return;
+    }
+    setFinished(false);
+    setCursor(startStop);
+    setHistory([startStop]);
+  };
+
   const handleLoadFromSlot = (slotId: number) => {
     const data = saveSlots[slotId];
     if (!data) {
@@ -378,6 +416,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
       return;
     }
     setVars(data.vars ?? {});
+    setIsOnTitle(false);
     setFinished(false);
     setCursor({ sceneId: data.sceneId, blockId: data.blockId });
     setHistory([{ sceneId: data.sceneId, blockId: data.blockId }]);
@@ -395,6 +434,10 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   const saveKey = `vn_quicksave_${bundle.project.id}`;
 
   const handleQuickSave = () => {
+    if (isOnTitle) {
+      showToast('標題畫面無法存檔');
+      return;
+    }
     const payload = buildSavePayload(0);
     if (!payload) return;
     localStorage.setItem(saveKey, JSON.stringify(payload));
@@ -410,6 +453,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     try {
       const parsed = JSON.parse(raw) as SaveSlotData;
       setVars(parsed.vars ?? {});
+      setIsOnTitle(false);
       setFinished(false);
       setCursor({ sceneId: parsed.sceneId, blockId: parsed.blockId });
       setHistory([{ sceneId: parsed.sceneId, blockId: parsed.blockId }]);
@@ -432,7 +476,8 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   };
 
   const handleUiAction = (actionType: string, target?: string) => {
-    if (actionType === 'next_line') advance();
+    if (actionType === 'start_game') handleStartNewGame();
+    else if (actionType === 'next_line') advance();
     else if (actionType === 'toggle_auto_play') {
       setAutoPlay((v) => {
         showToast(!v ? '已開啟自動播放 (AUTO)' : '已關閉自動播放');
@@ -441,8 +486,12 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     } else if (actionType === 'quick_save') handleQuickSave();
     else if (actionType === 'quick_load') handleQuickLoad();
     else if (actionType === 'open_screen' && target === 'backlog') setShowBacklog(true);
-    else if (actionType === 'open_screen' && target === 'save_load') setSaveModalMode('save');
-    else if (actionType === 'select_choice' && rawSnapshot.choices) {
+    else if (actionType === 'open_screen' && target === 'save_load') {
+      setSaveModalMode(isOnTitle ? 'load' : 'save');
+    } else if (actionType === 'open_screen' && target === 'title') {
+      setAutoPlay(false);
+      setIsOnTitle(true);
+    } else if (actionType === 'select_choice' && rawSnapshot.choices) {
       const chosen =
         rawSnapshot.choices.find((c) => c.jumpToSceneId === target) ?? rawSnapshot.choices[0];
       if (chosen) handleSelectChoice(chosen);
@@ -451,8 +500,9 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     }
   };
 
-  const activeScreen =
-    rawSnapshot.choices && rawSnapshot.choices.length > 0
+  const activeScreen = isOnTitle
+    ? bundle.uiScreens.title
+    : rawSnapshot.choices && rawSnapshot.choices.length > 0
       ? bundle.uiScreens.choice
       : bundle.uiScreens.dialogue;
 
@@ -489,6 +539,25 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => {
+              setAutoPlay(false);
+              setShowBacklog(false);
+              setSaveModalMode(null);
+              setIsOnTitle((v) => !v);
+            }}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 6,
+              backgroundColor: isOnTitle ? '#7c3aed' : '#1e293b',
+              color: '#f8fafc',
+              border: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            🏠 標題
+          </button>
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}

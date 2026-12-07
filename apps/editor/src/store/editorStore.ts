@@ -42,7 +42,7 @@ interface EditorState {
   activeUiScreenId: UiScreenId;
   selectedUiNodeId: string | null;
   uiMockPreset: UiMockPreset;
-  playSession: { sceneId: string; blockId: string | null } | null;
+  playSession: { sceneId: string; blockId: string | null; startAtTitle?: boolean } | null;
 
   setMode: (mode: EditorMode) => void;
   setActiveScene: (sceneId: string) => void;
@@ -59,7 +59,7 @@ interface EditorState {
   selectUiNode: (nodeId: string | null) => void;
   setUiMockPreset: (preset: UiMockPreset) => void;
   setStatusMessage: (msg: string | null) => void;
-  startPlay: (sceneId: string, blockId: string | null) => void;
+  startPlay: (sceneId: string, blockId: string | null, startAtTitle?: boolean) => void;
   stopPlay: () => void;
 
   loadProjectBundle: (bundle: VnProjectBundle, projectDir: string | null) => void;
@@ -255,7 +255,8 @@ export const useEditorStore = create<EditorState>((set) => {
     selectUiNode: (nodeId) => set({ selectedUiNodeId: nodeId }),
     setUiMockPreset: (preset) => set({ uiMockPreset: preset }),
     setStatusMessage: (msg) => set({ statusMessage: msg }),
-    startPlay: (sceneId, blockId) => set({ playSession: { sceneId, blockId } }),
+    startPlay: (sceneId, blockId, startAtTitle = false) =>
+      set({ playSession: { sceneId, blockId, startAtTitle } }),
     stopPlay: () => set({ playSession: null }),
 
     loadProjectBundle: (bundle, projectDir) => {
