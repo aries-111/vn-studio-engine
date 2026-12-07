@@ -1,0 +1,17 @@
+{
+  "name": "vn-engine-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Modern Windows Visual Novel Engine & Editor (Tauri 2 + React + TypeScript + PixiJS)",
+  "license": "MIT",
+  "scripts": {
+    "dev": "pnpm --filter @vn-engine/editor dev",
+    "tauri:dev": "pnpm --filter @vn-engine/editor tauri dev",
+    "tauri:build": "pnpm --filter @vn-engine/editor tauri build",
+    "build": "pnpm --filter @vn-engine/schema build && pnpm --filter @vn-engine/runtime build && pnpm --filter @vn-engine/editor build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

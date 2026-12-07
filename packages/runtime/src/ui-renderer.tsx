@@ -1,0 +1,352 @@
+import React from 'react';
+import type { UiAnchor, UiNode, UiScreen, UiTheme } from '@vn-engine/schema';
+import type { StageSnapshot } from './state.js';
+
+export interface UiLayerRendererProps {
+  screen: UiScreen;
+  theme: UiTheme;
+  snapshot: StageSnapshot;
+  designWidth?: number;
+  designHeight?: number;
+  /** Optional editor mode props */
+  selectedNodeId?: string | null;
+  onSelectNode?: (nodeId: string) => void;
+  onStartDragNode?: (e: React.PointerEvent, node: UiNode) => void;
+  onStartResizeNode?: (e: React.PointerEvent, node: UiNode) => void;
+  onAction?: (actionType: string, target?: string) => void;
+  forceShowHiddenConditions?: boolean;
+}
+
+function computeAnchorPosition(
+  anchor: UiAnchor,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  parentW: number,
+  parentH: number
+): { left: number; top: number } {
+  let baseX = 0;
+  let baseY = 0;
+
+  if (anchor.endsWith('center') || anchor === 'center') {
+    baseX = (parentW - width) / 2;
+  } else if (anchor.endsWith('right')) {
+    baseX = parentW - width;
+  }
+
+  if (anchor.startsWith('center')) {
+    baseY = (parentH - height) / 2;
+  } else if (anchor.startsWith('bottom')) {
+    baseY = parentH - height;
+  }
+
+  return { left: baseX + x, top: baseY + y };
+}
+
+function resolveBinding(text: string | undefined, binding: string | undefined, snapshot: StageSnapshot): string {
+  const raw = binding ?? text ?? '';
+  return raw
+    .replaceAll('{{speaker.name}}', snapshot.dialogue?.speakerName ?? '')
+    .replaceAll('{{dialogue.text}}', snapshot.dialogue?.text ?? '');
+}
+
+function checkVisible(node: UiNode, snapshot: StageSnapshot, forceShow: boolean): boolean {
+  if (node.hidden) return false;
+  if (forceShow) return true;
+  if (node.visibleWhen === 'speaker.hasName') {
+    return Boolean(snapshot.dialogue?.speakerName);
+  }
+  if (node.visibleWhen === 'hasChoices') {
+    return Boolean(snapshot.choices && snapshot.choices.length > 0);
+  }
+  return true;
+}
+
+function buildBackgroundCss(node: UiNode): React.CSSProperties {
+  const bg = node.style.background;
+  if (bg.type === 'solid') {
+    return { backgroundColor: bg.color };
+  }
+  if (bg.type === 'image') {
+    return {
+      backgroundImage: `url("${bg.asset}")`,
+      backgroundSize: bg.fit === 'fill' ? '100% 100%' : bg.fit,
+      backgroundRepeat: 'no-repeat',
+      backgroundPosition: 'center',
+    };
+  }
+  if (bg.type === 'nine-slice') {
+    const [t, r, b, l] = bg.slice;
+    return {
+      borderImageSource: `url("${bg.asset}")`,
+      borderImageSlice: `${t} ${r} ${b} ${l} fill`,
+      borderImageWidth: `${t}px ${r}px ${b}px ${l}px`,
+      borderStyle: 'solid',
+    };
+  }
+  return {};
+}
+
+export const UiLayerRenderer: React.FC<UiLayerRendererProps> = ({
+  screen,
+  theme,
+  snapshot,
+  designWidth = 1920,
+  designHeight = 1080,
+  selectedNodeId,
+  onSelectNode,
+  onStartDragNode,
+  onStartResizeNode,
+  onAction,
+  forceShowHiddenConditions = false,
+}) => {
+  const renderNode = (node: UiNode, parentW: number, parentH: number) => {
+    if (!checkVisible(node, snapshot, forceShowHiddenConditions)) return null;
+
+    const { left, top } = computeAnchorPosition(
+      node.layout.anchor,
+      node.layout.x,
+      node.layout.y,
+      node.layout.width,
+      node.layout.height,
+      parentW,
+      parentH
+    );
+
+    const isSelected = selectedNodeId === node.id;
+    const [pt, pr, pb, pl] = node.style.padding;
+
+    const baseStyle: React.CSSProperties = {
+      position: 'absolute',
+      left,
+      top,
+      width: node.layout.width,
+      height: node.layout.height,
+      zIndex: node.layout.zIndex,
+      opacity: node.style.opacity,
+      borderRadius: node.style.borderRadius,
+      border:
+        node.style.borderWidth > 0
+          ? `${node.style.borderWidth}px solid ${node.style.borderColor ?? 'transparent'}`
+          : undefined,
+      backdropFilter: node.style.backdropBlur > 0 ? `blur(${node.style.backdropBlur}px)` : undefined,
+      padding: `${pt}px ${pr}px ${pb}px ${pl}px`,
+      fontFamily: node.style.fontFamily ?? theme.primaryFont,
+      fontSize: node.style.fontSize,
+      fontWeight: node.style.fontWeight,
+      lineHeight: node.style.lineHeight,
+      color: node.style.color ?? theme.textColor,
+      textAlign: node.style.textAlign,
+      textShadow: node.style.textShadow,
+      boxSizing: 'border-box',
+      outline: isSelected ? '3px solid #38bdf8' : undefined,
+      outlineOffset: isSelected ? '2px' : undefined,
+      cursor: onStartDragNode && !node.locked ? 'move' : node.type === 'Button' ? 'pointer' : 'default',
+      userSelect: 'none',
+      ...buildBackgroundCss(node),
+    };
+
+    const handlePointerDown = (e: React.PointerEvent) => {
+      if (onSelectNode) {
+        e.stopPropagation();
+        onSelectNode(node.id);
+      }
+      if (onStartDragNode && !node.locked) {
+        onStartDragNode(e, node);
+      }
+    };
+
+    const resizeHandle =
+      isSelected && onStartResizeNode && !node.locked ? (
+        <div
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onStartResizeNode(e, node);
+          }}
+          style={{
+            position: 'absolute',
+            right: -9,
+            bottom: -9,
+            width: 18,
+            height: 18,
+            borderRadius: 4,
+            backgroundColor: '#38bdf8',
+            border: '2px solid #0f172a',
+            cursor: 'nwse-resize',
+            zIndex: 999,
+          }}
+        />
+      ) : null;
+
+    if (node.type === 'Image') {
+      return (
+        <div key={node.id} style={baseStyle} onPointerDown={handlePointerDown}>
+          {node.asset ? (
+            <img
+              src={node.asset}
+              alt={node.name}
+              draggable={false}
+              style={{ width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none' }}
+            />
+          ) : (
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 22,
+                color: '#94a3b8',
+              }}
+            >
+              （請在右側匯入圖片）
+            </div>
+          )}
+          {resizeHandle}
+        </div>
+      );
+    }
+
+    if (node.type === 'DialogueBox') {
+      return (
+        <div key={node.id} style={baseStyle} onPointerDown={handlePointerDown}>
+          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+            {snapshot.dialogue?.text ?? '（預覽對話文字區）'}
+          </div>
+          {node.children.map((child) => renderNode(child, node.layout.width, node.layout.height))}
+          {resizeHandle}
+        </div>
+      );
+    }
+
+    if (node.type === 'ChoiceList') {
+      const options = snapshot.choices ?? [
+        { id: 'mock_1', text: '範例選項一：繼續探索教室', jumpToSceneId: '' },
+        { id: 'mock_2', text: '範例選項二：前往天台透透氣', jumpToSceneId: '' },
+      ];
+      return (
+        <div
+          key={node.id}
+          style={{
+            position: 'absolute',
+            left,
+            top,
+            width: node.layout.width,
+            minHeight: node.layout.height,
+            zIndex: node.layout.zIndex,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+            gap: 20,
+            outline: isSelected ? '3px solid #38bdf8' : undefined,
+            cursor: onStartDragNode && !node.locked ? 'move' : 'default',
+          }}
+          onPointerDown={handlePointerDown}
+        >
+          {options.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onAction?.('select_choice', opt.jumpToSceneId)}
+              style={{
+                width: '100%',
+                borderRadius: node.style.borderRadius,
+                border:
+                  node.style.borderWidth > 0
+                    ? `${node.style.borderWidth}px solid ${node.style.borderColor ?? 'transparent'}`
+                    : 'none',
+                backdropFilter:
+                  node.style.backdropBlur > 0 ? `blur(${node.style.backdropBlur}px)` : undefined,
+                padding: `${pt}px ${pr}px ${pb}px ${pl}px`,
+                fontFamily: node.style.fontFamily ?? theme.primaryFont,
+                fontSize: node.style.fontSize ?? 28,
+                color: node.style.color ?? theme.textColor,
+                textAlign: node.style.textAlign ?? 'center',
+                cursor: 'pointer',
+                ...buildBackgroundCss(node),
+              }}
+            >
+              {opt.text}
+            </button>
+          ))}
+          {resizeHandle}
+        </div>
+      );
+    }
+
+    if (node.type === 'Button') {
+      return (
+        <div
+          key={node.id}
+          role="button"
+          style={{
+            ...baseStyle,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+          onPointerDown={handlePointerDown}
+          onClick={() => {
+            if (!onStartDragNode && node.action) {
+              onAction?.(node.action.type, node.action.target);
+            }
+          }}
+        >
+          {resolveBinding(node.text, node.binding, snapshot)}
+          {resizeHandle}
+        </div>
+      );
+    }
+
+    if (node.type === 'Text') {
+      const displayText = resolveBinding(node.text, node.binding, snapshot);
+      const colorOverride =
+        node.binding === '{{speaker.name}}' && snapshot.dialogue?.speakerColor
+          ? snapshot.dialogue.speakerColor
+          : baseStyle.color;
+      return (
+        <div
+          key={node.id}
+          style={{
+            ...baseStyle,
+            color: colorOverride,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent:
+              node.style.textAlign === 'center'
+                ? 'center'
+                : node.style.textAlign === 'right'
+                  ? 'flex-end'
+                  : 'flex-start',
+          }}
+          onPointerDown={handlePointerDown}
+        >
+          {displayText}
+          {resizeHandle}
+        </div>
+      );
+    }
+
+    return (
+      <div key={node.id} style={baseStyle} onPointerDown={handlePointerDown}>
+        {node.children.map((child) => renderNode(child, node.layout.width, node.layout.height))}
+        {resizeHandle}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        width: designWidth,
+        height: designHeight,
+        pointerEvents: 'auto',
+      }}
+    >
+      {screen.nodes.map((node) => renderNode(node, designWidth, designHeight))}
+    </div>
+  );
+};
