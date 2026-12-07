@@ -1,4 +1,4 @@
-import { Application, Assets, Container, Sprite, Texture } from 'pixi.js';
+import { Application, Container, Sprite, Texture } from 'pixi.js';
 import type { StageSnapshot } from './state.js';
 
 export class PixiStageRenderer {
@@ -47,10 +47,21 @@ export class PixiStageRenderer {
     if (cached) return cached;
 
     try {
-      const texture = await Assets.load<Texture>(src);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        if (!src.startsWith('data:') && !src.startsWith('blob:')) {
+          el.crossOrigin = 'anonymous';
+        }
+        el.onload = () => resolve(el);
+        el.onerror = (err) => reject(err);
+        el.src = src;
+      });
+
+      const texture = Texture.from(img);
       this.textureCache.set(src, texture);
       return texture;
-    } catch {
+    } catch (err) {
+      console.error('[VN Studio] Failed to load texture:', src, err);
       return null;
     }
   }

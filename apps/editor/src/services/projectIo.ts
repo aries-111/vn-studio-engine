@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
   createSampleProject,
@@ -11,18 +11,21 @@ export type AssetCategory = 'bg' | 'char' | 'ui';
 
 export interface ImportedAssetResult {
   label: string;
-  /** Renderable URL (Tauri asset:// URL or Data URL) */
+  /** Renderable same-origin URL (blob: URL in Tauri, or Data URL in browser) */
   assetUrl: string;
-  /** Portable path stored when saving to a project directory */
+  /** Portable relative path stored when saving to a project directory */
   relativePath?: string;
 }
 
+/**
+ * Tracks `blob:` URLs created in Tauri back to their portable relative path (e.g. `assets/bg/foo.png`)
+ * so saving a project directory always persists clean, portable relative paths.
+ */
+const runtimeBlobToRelative = new Map<string, string>();
+const absPathToBlobCache = new Map<string, string>();
+
 export function isTauriEnv(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-}
-
-function normalizeSep(p: string): string {
-  return p.replaceAll('\\', '/');
 }
 
 function joinPath(base: string, rel: string): string {
@@ -31,119 +34,193 @@ function joinPath(base: string, rel: string): string {
   return `${cleanBase}/${cleanRel}`;
 }
 
-function mapUiNodeAssets(
-  nodes: VnProjectBundle['uiScreens']['dialogue']['nodes'],
-  mapper: (asset: string) => string
-): VnProjectBundle['uiScreens']['dialogue']['nodes'] {
-  return nodes.map((node) => {
-    const bg = node.style.background;
-    const nextBg =
-      bg.type === 'image' || bg.type === 'nine-slice'
-        ? { ...bg, asset: mapper(bg.asset) }
-        : bg;
-    return {
-      ...node,
-      asset: node.asset ? mapper(node.asset) : node.asset,
-      style: { ...node.style, background: nextBg },
-      children: mapUiNodeAssets(node.children, mapper),
-    };
-  });
+function guessMimeType(filePath: string): string {
+  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+  const map: Record<string, string> = {
+    png: 'image/png',
+    webp: 'image/webp',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    svg: 'image/svg+xml',
+    mp3: 'audio/mpeg',
+    ogg: 'audio/ogg',
+    wav: 'audio/wav',
+    m4a: 'audio/mp4',
+    flac: 'audio/flac',
+  };
+  return map[ext] ?? 'application/octet-stream';
 }
 
-function mapStoryBlockAssets(block: StoryBlock, mapper: (asset: string) => string): StoryBlock {
+/**
+ * Load a local Windows/macOS/Linux file via Tauri 2 binary IPC into a same-origin `blob:` URL.
+ * This completely avoids WebView2 WebGL CORS errors and Windows path / CJK encoding quirks.
+ */
+async function loadTauriFileAsBlobUrl(
+  absolutePath: string,
+  relativePath?: string
+): Promise<string> {
+  const cached = absPathToBlobCache.get(absolutePath);
+  if (cached) {
+    if (relativePath) runtimeBlobToRelative.set(cached, relativePath);
+    return cached;
+  }
+
+  const raw = await invoke<ArrayBuffer>('read_local_file_bytes', {
+    filePath: absolutePath,
+  });
+  const blob = new Blob([raw], { type: guessMimeType(absolutePath) });
+  const blobUrl = URL.createObjectURL(blob);
+  absPathToBlobCache.set(absolutePath, blobUrl);
+  if (relativePath) {
+    runtimeBlobToRelative.set(blobUrl, relativePath);
+  }
+  return blobUrl;
+}
+
+async function mapUiNodeAssetsAsync(
+  nodes: VnProjectBundle['uiScreens']['dialogue']['nodes'],
+  mapper: (asset: string) => Promise<string>
+): Promise<VnProjectBundle['uiScreens']['dialogue']['nodes']> {
+  return Promise.all(
+    nodes.map(async (node) => {
+      const bg = node.style.background;
+      const nextBg =
+        bg.type === 'image' || bg.type === 'nine-slice'
+          ? { ...bg, asset: await mapper(bg.asset) }
+          : bg;
+      return {
+        ...node,
+        asset: node.asset ? await mapper(node.asset) : node.asset,
+        style: { ...node.style, background: nextBg },
+        children: await mapUiNodeAssetsAsync(node.children, mapper),
+      };
+    })
+  );
+}
+
+async function mapStoryBlockAssetsAsync(
+  block: StoryBlock,
+  mapper: (asset: string) => Promise<string>
+): Promise<StoryBlock> {
   if (block.type === 'scene_setup') {
     return {
       ...block,
-      bg: block.bg ? { ...block.bg, asset: mapper(block.bg.asset) } : undefined,
+      bg: block.bg ? { ...block.bg, asset: await mapper(block.bg.asset) } : undefined,
       bgm:
         block.bgm !== undefined
-          ? { ...block.bgm, asset: block.bgm.asset ? mapper(block.bgm.asset) : null }
+          ? { ...block.bgm, asset: block.bgm.asset ? await mapper(block.bgm.asset) : null }
           : undefined,
     };
   }
   if (block.type === 'dialogue') {
     return {
       ...block,
-      voice: block.voice ? mapper(block.voice) : block.voice,
-      se: block.se ? mapper(block.se) : block.se,
+      voice: block.voice ? await mapper(block.voice) : block.voice,
+      se: block.se ? await mapper(block.se) : block.se,
     };
   }
   return block;
 }
 
-function mapBundleAssets(bundle: VnProjectBundle, mapper: (asset: string) => string): VnProjectBundle {
-  return {
-    ...bundle,
-    backgrounds: (bundle.backgrounds ?? []).map((bg) => ({
+async function mapBundleAssetsAsync(
+  bundle: VnProjectBundle,
+  mapper: (asset: string) => Promise<string>
+): Promise<VnProjectBundle> {
+  const backgrounds = await Promise.all(
+    (bundle.backgrounds ?? []).map(async (bg) => ({
       ...bg,
-      asset: mapper(bg.asset),
-    })),
-    audioAssets: (bundle.audioAssets ?? []).map((a) => ({
+      asset: await mapper(bg.asset),
+    }))
+  );
+  const audioAssets = await Promise.all(
+    (bundle.audioAssets ?? []).map(async (a) => ({
       ...a,
-      asset: mapper(a.asset),
-    })),
-    characters: bundle.characters.map((ch) => ({
+      asset: await mapper(a.asset),
+    }))
+  );
+  const characters = await Promise.all(
+    bundle.characters.map(async (ch) => ({
       ...ch,
       poses: Object.fromEntries(
-        Object.entries(ch.poses).map(([key, pose]) => [
-          key,
-          pose.type === 'single'
-            ? { ...pose, asset: mapper(pose.asset) }
-            : {
-                ...pose,
-                layers: pose.layers.map((l) => ({ ...l, asset: mapper(l.asset) })),
-              },
-        ])
+        await Promise.all(
+          Object.entries(ch.poses).map(async ([key, pose]) => [
+            key,
+            pose.type === 'single'
+              ? { ...pose, asset: await mapper(pose.asset) }
+              : {
+                  ...pose,
+                  layers: await Promise.all(
+                    pose.layers.map(async (l) => ({ ...l, asset: await mapper(l.asset) }))
+                  ),
+                },
+          ])
+        )
       ),
-    })),
-    uiScreens: Object.fromEntries(
-      Object.entries(bundle.uiScreens).map(([id, screen]) => [
+    }))
+  );
+  const uiScreens = Object.fromEntries(
+    await Promise.all(
+      Object.entries(bundle.uiScreens).map(async ([id, screen]) => [
         id,
-        { ...screen, nodes: mapUiNodeAssets(screen.nodes, mapper) },
+        { ...screen, nodes: await mapUiNodeAssetsAsync(screen.nodes, mapper) },
       ])
-    ) as VnProjectBundle['uiScreens'],
-    scenes: Object.fromEntries(
-      Object.entries(bundle.scenes).map(([id, scene]) => [
+    )
+  ) as VnProjectBundle['uiScreens'];
+  const scenes = Object.fromEntries(
+    await Promise.all(
+      Object.entries(bundle.scenes).map(async ([id, scene]) => [
         id,
         {
           ...scene,
-          blocks: scene.blocks.map((b) => mapStoryBlockAssets(b, mapper)),
+          blocks: await Promise.all(
+            scene.blocks.map((b) => mapStoryBlockAssetsAsync(b, mapper))
+          ),
         },
       ])
-    ),
+    )
+  );
+
+  return {
+    ...bundle,
+    backgrounds,
+    audioAssets,
+    characters,
+    uiScreens,
+    scenes,
   };
 }
 
-function hydrateAssetUrls(bundle: VnProjectBundle, projectDir: string): VnProjectBundle {
-  const toUrl = (asset: string): string => {
-    if (!asset || asset.startsWith('data:') || asset.startsWith('http') || asset.startsWith('asset:')) {
+async function hydrateAssetUrls(
+  bundle: VnProjectBundle,
+  projectDir: string
+): Promise<VnProjectBundle> {
+  return mapBundleAssetsAsync(bundle, async (asset) => {
+    if (
+      !asset ||
+      asset.startsWith('data:') ||
+      asset.startsWith('blob:') ||
+      asset.startsWith('http://') ||
+      asset.startsWith('https://')
+    ) {
       return asset;
     }
-    return convertFileSrc(joinPath(projectDir, asset));
-  };
-  return mapBundleAssets(bundle, toUrl);
+    try {
+      const absPath = joinPath(projectDir, asset);
+      return await loadTauriFileAsBlobUrl(absPath, asset);
+    } catch {
+      return asset;
+    }
+  });
 }
 
-function dehydrateAssetUrls(bundle: VnProjectBundle, projectDir: string): VnProjectBundle {
-  const normalizedBase = normalizeSep(projectDir).replace(/\/+$/, '');
-  const toRel = (asset: string): string => {
-    if (!asset || asset.startsWith('data:') || asset.startsWith('assets/')) return asset;
-    try {
-      const decoded = decodeURIComponent(asset);
-      const idx = decoded.indexOf(`${normalizedBase}/assets/`);
-      if (idx >= 0) {
-        return decoded.slice(idx + normalizedBase.length + 1);
-      }
-      const assetsIdx = decoded.indexOf('/assets/');
-      if (assetsIdx >= 0) {
-        return decoded.slice(assetsIdx + 1);
-      }
-    } catch {
-      // Keep original if decoding fails
-    }
+async function dehydrateAssetUrls(bundle: VnProjectBundle): Promise<VnProjectBundle> {
+  return mapBundleAssetsAsync(bundle, async (asset) => {
+    if (!asset) return asset;
+    const rel = runtimeBlobToRelative.get(asset);
+    if (rel) return rel;
     return asset;
-  };
-  return mapBundleAssets(bundle, toRel);
+  });
 }
 
 function pickBrowserFile(accept: string): Promise<File | null> {
@@ -186,12 +263,13 @@ export async function openProjectFromDisk(): Promise<{
       backgrounds: parsed.backgrounds ?? [],
       audioAssets: parsed.audioAssets ?? [],
       scenes: parsed.scenes ?? fallback.scenes,
+      graphPositions: parsed.graphPositions ?? {},
       uiTheme: parsed.uiTheme ?? fallback.uiTheme,
       uiScreens: { ...fallback.uiScreens, ...(parsed.uiScreens ?? {}) },
     };
 
     return {
-      bundle: hydrateAssetUrls(merged, selected),
+      bundle: await hydrateAssetUrls(merged, selected),
       projectDir: selected,
     };
   }
@@ -228,7 +306,7 @@ export async function saveProjectToDisk(
       targetDir = selected;
     }
 
-    const portable = dehydrateAssetUrls(bundle, targetDir);
+    const portable = await dehydrateAssetUrls(bundle);
     await invoke('save_project_dir', {
       dirPath: targetDir,
       bundleJson: JSON.stringify(portable),
@@ -270,17 +348,19 @@ export async function importLocalImage(
         category,
         sourcePath: selected,
       });
+      const blobUrl = await loadTauriFileAsBlobUrl(res.absolutePath, res.relativePath);
       return {
         label: res.label,
-        assetUrl: convertFileSrc(res.absolutePath),
+        assetUrl: blobUrl,
         relativePath: res.relativePath,
       };
     }
 
     const fileName = selected.split(/[\\/]/).pop() ?? 'image';
+    const blobUrl = await loadTauriFileAsBlobUrl(selected);
     return {
       label: fileName.replace(/\.[^.]+$/, ''),
-      assetUrl: convertFileSrc(selected),
+      assetUrl: blobUrl,
     };
   }
 
@@ -299,7 +379,12 @@ export async function importLocalAudio(
   if (isTauriEnv()) {
     const selected = await open({
       multiple: false,
-      title: channel === 'bgm' ? '選擇 BGM 音樂檔' : channel === 'voice' ? '選擇角色語音檔' : '選擇音效檔',
+      title:
+        channel === 'bgm'
+          ? '選擇 BGM 音樂檔'
+          : channel === 'voice'
+            ? '選擇角色語音檔'
+            : '選擇音效檔',
       filters: [{ name: 'Audio', extensions: ['mp3', 'ogg', 'wav', 'm4a', 'flac'] }],
     });
     if (!selected || typeof selected !== 'string') return null;
@@ -314,17 +399,19 @@ export async function importLocalAudio(
         channel,
         sourcePath: selected,
       });
+      const blobUrl = await loadTauriFileAsBlobUrl(res.absolutePath, res.relativePath);
       return {
         label: res.label,
-        assetUrl: convertFileSrc(res.absolutePath),
+        assetUrl: blobUrl,
         relativePath: res.relativePath,
       };
     }
 
     const fileName = selected.split(/[\\/]/).pop() ?? 'audio';
+    const blobUrl = await loadTauriFileAsBlobUrl(selected);
     return {
       label: fileName.replace(/\.[^.]+$/, ''),
-      assetUrl: convertFileSrc(selected),
+      assetUrl: blobUrl,
     };
   }
 

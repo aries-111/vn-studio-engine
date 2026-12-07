@@ -59,8 +59,11 @@ export const ScriptWorkspace: React.FC = () => {
     deleteBlock,
     updateCharacterPositionOnStage,
     addImportedBackground,
+    deleteBackground,
     addImportedAudio,
+    deleteAudioAsset,
     addCharacterWithPose,
+    deleteCharacter,
     addPoseToCharacter,
     setStatusMessage,
   } = useEditorStore();
@@ -87,6 +90,7 @@ export const ScriptWorkspace: React.FC = () => {
       const img = await importLocalImage('bg', projectDir);
       if (img) {
         addImportedBackground(img.label, img.assetUrl);
+        addBackgroundBlock(img.assetUrl);
       }
     } catch (err) {
       setStatusMessage(`匯入背景失敗：${err instanceof Error ? err.message : String(err)}`);
@@ -198,7 +202,7 @@ export const ScriptWorkspace: React.FC = () => {
             {bundle.characters.map((ch) => (
               <div
                 key={ch.id}
-                className="flex items-center gap-1 rounded bg-slate-800/70 hover:bg-slate-800 pr-1.5 transition"
+                className="group flex items-center gap-1 rounded bg-slate-800/70 hover:bg-slate-800 pr-1 transition"
               >
                 <button
                   type="button"
@@ -223,6 +227,14 @@ export const ScriptWorkspace: React.FC = () => {
                 >
                   +差分
                 </button>
+                <button
+                  type="button"
+                  onClick={() => deleteCharacter(ch.id)}
+                  className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-900/80 shrink-0 transition"
+                  title="刪除此角色"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
               </div>
             ))}
           </div>
@@ -245,15 +257,36 @@ export const ScriptWorkspace: React.FC = () => {
           </div>
           <div className="space-y-1.5">
             {bundle.backgrounds.map((bg) => (
-              <button
+              <div
                 key={bg.id}
-                type="button"
-                onClick={() => addBackgroundBlock(bg.asset)}
-                className="w-full flex items-center gap-2 px-2.5 py-2 rounded bg-slate-800/70 hover:bg-slate-800 text-xs text-slate-200 transition"
+                className="group flex items-center gap-1 rounded bg-slate-800/70 hover:bg-slate-800 pr-1 transition"
               >
-                <Image className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span className="truncate">{bg.label}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => addBackgroundBlock(bg.asset)}
+                  className="flex-1 flex items-center gap-2 px-2 py-1.5 text-xs text-slate-200 min-w-0"
+                  title="點擊切換舞台背景"
+                >
+                  {bg.asset ? (
+                    <img
+                      src={bg.asset}
+                      alt={bg.label}
+                      className="w-7 h-4 rounded object-cover border border-slate-700 shrink-0 bg-slate-950"
+                    />
+                  ) : (
+                    <Image className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  )}
+                  <span className="truncate">{bg.label}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteBackground(bg.id)}
+                  className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-900/80 shrink-0 transition"
+                  title="刪除此背景"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
             ))}
           </div>
         </div>
@@ -336,6 +369,14 @@ export const ScriptWorkspace: React.FC = () => {
                   <span className="text-[10px] uppercase text-slate-500 shrink-0">
                     {aud.category}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => deleteAudioAsset(aud.id)}
+                    title="刪除此音訊"
+                    className="p-0.5 rounded text-slate-500 hover:text-rose-400 shrink-0"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
                 </div>
               ))}
             </div>

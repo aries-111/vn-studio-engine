@@ -80,8 +80,11 @@ interface EditorState {
   importPlainTextLines: (payload: ImportPlainTextPayload) => void;
 
   addImportedBackground: (label: string, asset: string) => void;
+  deleteBackground: (backgroundId: string) => void;
   addImportedAudio: (category: AudioCategory, label: string, asset: string) => void;
+  deleteAudioAsset: (audioId: string) => void;
   addCharacterWithPose: (name: string, poseLabel: string, asset: string) => void;
+  deleteCharacter: (characterId: string) => void;
   addPoseToCharacter: (characterId: string, poseLabel: string, asset: string) => void;
 
   updateUiNode: (nodeId: string, updater: (node: UiNode) => void, recordHistory?: boolean) => void;
@@ -526,6 +529,21 @@ export const useEditorStore = create<EditorState>((set) => {
       set({ statusMessage: `已匯入背景：${label}` });
     },
 
+    deleteBackground: (backgroundId) => {
+      mutateBundle((draft) => {
+        const target = draft.backgrounds.find((b) => b.id === backgroundId);
+        draft.backgrounds = draft.backgrounds.filter((b) => b.id !== backgroundId);
+        if (target) {
+          for (const scene of Object.values(draft.scenes)) {
+            scene.blocks = scene.blocks.filter(
+              (b) => !(b.type === 'scene_setup' && b.bg?.asset === target.asset && !b.bgm)
+            );
+          }
+        }
+      });
+      set({ statusMessage: '已刪除背景資源' });
+    },
+
     addImportedAudio: (category, label, asset) => {
       const id = `aud_${category}_${Date.now().toString(36)}`;
       mutateBundle((draft) => {
@@ -533,6 +551,13 @@ export const useEditorStore = create<EditorState>((set) => {
       });
       const catLabel = category === 'bgm' ? 'BGM' : category === 'voice' ? '語音' : '音效';
       set({ statusMessage: `已匯入 ${catLabel}：${label}` });
+    },
+
+    deleteAudioAsset: (audioId) => {
+      mutateBundle((draft) => {
+        draft.audioAssets = draft.audioAssets.filter((a) => a.id !== audioId);
+      });
+      set({ statusMessage: '已刪除音訊資源' });
     },
 
     addCharacterWithPose: (name, poseLabel, asset) => {
@@ -551,6 +576,26 @@ export const useEditorStore = create<EditorState>((set) => {
         });
       });
       set({ statusMessage: `已新增角色：${name}` });
+    },
+
+    deleteCharacter: (characterId) => {
+      mutateBundle((draft) => {
+        draft.characters = draft.characters.filter((c) => c.id !== characterId);
+        for (const scene of Object.values(draft.scenes)) {
+          scene.blocks = scene.blocks.filter(
+            (b) => !(b.type === 'character' && b.characterId === characterId)
+          );
+          for (const b of scene.blocks) {
+            if (b.type === 'dialogue' && b.speakerId === characterId) {
+              b.speakerId = null;
+            }
+          }
+        }
+      });
+      set((s) => ({
+        selectedCharacterId: s.selectedCharacterId === characterId ? null : s.selectedCharacterId,
+        statusMessage: '已刪除角色資源',
+      }));
     },
 
     addPoseToCharacter: (characterId, poseLabel, asset) => {

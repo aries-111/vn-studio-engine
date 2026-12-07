@@ -212,6 +212,15 @@ fn copy_asset_file(
     })
 }
 
+/// Stream raw file bytes directly over Tauri 2 binary IPC so the WebView can create
+/// same-origin blob: URLs (immune to WebView2 WebGL CORS & Windows path encoding issues).
+#[tauri::command]
+fn read_local_file_bytes(file_path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes =
+        fs::read(&file_path).map_err(|e| format!("Failed to read file {}: {}", file_path, e))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -220,7 +229,8 @@ pub fn run() {
             save_project_dir,
             load_project_dir,
             import_image_asset,
-            import_audio_asset
+            import_audio_asset,
+            read_local_file_bytes
         ])
         .run(tauri::generate_context!())
         .expect("error while running VN Studio Tauri application");
