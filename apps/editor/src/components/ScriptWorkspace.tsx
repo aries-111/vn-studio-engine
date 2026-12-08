@@ -22,6 +22,7 @@ import {
   Trash2,
   Upload,
   User,
+  UserMinus,
   UserPlus,
   Users,
   Volume2,
@@ -55,12 +56,15 @@ const TRANSITION_OPTIONS: { value: TransitionEffect; label: string }[] = [
 
 export const ScriptWorkspace: React.FC = () => {
   const [showImportModal, setShowImportModal] = useState(false);
-  const [dragAllowedId, setDragAllowedId] = useState<string | null>(null);
   const [draggingBlockId, setDraggingBlockId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{
     blockId: string;
     position: 'before' | 'after';
   } | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const dropTargetRef = useRef<{ blockId: string; position: 'before' | 'after' } | null>(null);
+  const suppressClickRef = useRef(false);
   const previewAudioRef = useRef<VnAudioManager | null>(null);
 
   useEffect(() => {
@@ -86,6 +90,7 @@ export const ScriptWorkspace: React.FC = () => {
     addDialogueAfter,
     addChoiceBlock,
     addCharacterBlock,
+    addCharacterExitBlock,
     addBackgroundBlock,
     addBgmBlock,
     addTransitionBlock,
@@ -101,6 +106,105 @@ export const ScriptWorkspace: React.FC = () => {
     addPoseToCharacter,
     setStatusMessage,
   } = useEditorStore();
+
+  const startCardPointerDrag = (e: React.PointerEvent, blockId: string) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, select, textarea, button')) return;
+
+    const startY = e.clientY;
+    let started = false;
+
+    const computeDropTarget = (
+      clientY: number
+    ): { blockId: string; position: 'before' | 'after' } | null => {
+      const blocks = useEditorStore.getState().bundle.scenes[activeSceneId]?.blocks ?? [];
+      let closest: { blockId: string; position: 'before' | 'after'; dist: number } | null = null;
+
+      for (const b of blocks) {
+        const el = cardRefs.current.get(b.id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        const dist = Math.abs(clientY - midY);
+        if (clientY >= rect.top && clientY <= rect.bottom) {
+          if (b.id === blockId) return null;
+          return { blockId: b.id, position: clientY < midY ? 'before' : 'after' };
+        }
+        if (!closest || dist < closest.dist) {
+          closest = {
+            blockId: b.id,
+            position: clientY < midY ? 'before' : 'after',
+            dist,
+          };
+        }
+      }
+      if (!closest || closest.blockId === blockId) return null;
+      return { blockId: closest.blockId, position: closest.position };
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (!started) {
+        if (Math.abs(moveEvent.clientY - startY) < 5) return;
+        started = true;
+        setDraggingBlockId(blockId);
+        document.body.style.userSelect = 'none';
+        document.body.style.cursor = 'grabbing';
+      }
+
+      // Auto-scroll when dragging near top/bottom edge of card list
+      const container = listContainerRef.current;
+      if (container) {
+        const cRect = container.getBoundingClientRect();
+        if (moveEvent.clientY < cRect.top + 36) {
+          container.scrollTop -= 12;
+        } else if (moveEvent.clientY > cRect.bottom - 36) {
+          container.scrollTop += 12;
+        }
+      }
+
+      const nextTarget = computeDropTarget(moveEvent.clientY);
+      dropTargetRef.current = nextTarget;
+      setDropTarget((prev) =>
+        prev?.blockId === nextTarget?.blockId && prev?.position === nextTarget?.position
+          ? prev
+          : nextTarget
+      );
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      setDraggingBlockId(null);
+      setDropTarget(null);
+      dropTargetRef.current = null;
+    };
+
+    const onPointerUp = () => {
+      if (started) {
+        const finalTarget = dropTargetRef.current;
+        if (finalTarget && finalTarget.blockId !== blockId) {
+          moveBlock(blockId, finalTarget.blockId, finalTarget.position);
+        }
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+      }
+      cleanup();
+    };
+
+    const onPointerCancel = () => {
+      cleanup();
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+  };
 
   const handleImportAudio = async (category: AudioCategory) => {
     try {
@@ -253,6 +357,14 @@ export const ScriptWorkspace: React.FC = () => {
                     <span className="truncate">{ch.name}</span>
                   </span>
                   <UserPlus className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addCharacterExitBlock(ch.id)}
+                  className="p-1 rounded bg-slate-900/80 hover:bg-slate-700 text-slate-400 hover:text-amber-300 shrink-0 transition"
+                  title="插入此角色離場"
+                >
+                  <UserMinus className="w-3 h-3" />
                 </button>
                 <button
                   type="button"
@@ -483,6 +595,21 @@ export const ScriptWorkspace: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  const defaultCharId =
+                    selectedCharacterId ??
+                    snapshot.characters[0]?.characterId ??
+                    bundle.characters[0]?.id;
+                  if (defaultCharId) addCharacterExitBlock(defaultCharId);
+                }}
+                disabled={bundle.characters.length === 0}
+                title="新增人物離場"
+                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 disabled:opacity-30 transition"
+              >
+                <UserMinus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => addTransitionBlock()}
                 title="新增轉場動畫"
                 className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-violet-300 transition"
@@ -511,12 +638,8 @@ export const ScriptWorkspace: React.FC = () => {
           <ScriptImportModal open={showImportModal} onClose={() => setShowImportModal(false)} />
 
           <div
+            ref={listContainerRef}
             className="flex-1 overflow-y-auto p-3 space-y-2"
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                setDropTarget(null);
-              }
-            }}
           >
             {scene?.blocks.map((block, index) => {
               const isSelected = block.id === selectedBlockId;
@@ -528,57 +651,15 @@ export const ScriptWorkspace: React.FC = () => {
               return (
                 <div
                   key={block.id}
-                  draggable={dragAllowedId === block.id}
-                  onPointerDown={(e) => {
-                    const target = e.target as HTMLElement | null;
-                    if (target?.closest('input, select, textarea, button')) {
-                      setDragAllowedId(null);
-                    } else {
-                      setDragAllowedId(block.id);
-                    }
+                  ref={(el) => {
+                    if (el) cardRefs.current.set(block.id, el);
+                    else cardRefs.current.delete(block.id);
                   }}
-                  onPointerUp={() => setDragAllowedId(null)}
-                  onDragStart={(e) => {
-                    if (dragAllowedId !== block.id) {
-                      e.preventDefault();
-                      return;
-                    }
-                    setDraggingBlockId(block.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', block.id);
+                  onPointerDown={(e) => startCardPointerDrag(e, block.id)}
+                  onClick={() => {
+                    if (suppressClickRef.current) return;
+                    selectBlock(block.id);
                   }}
-                  onDragOver={(e) => {
-                    if (!draggingBlockId || draggingBlockId === block.id) return;
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const position: 'before' | 'after' =
-                      e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-                    setDropTarget((prev) =>
-                      prev?.blockId === block.id && prev.position === position
-                        ? prev
-                        : { blockId: block.id, position }
-                    );
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const sourceId = draggingBlockId || e.dataTransfer.getData('text/plain');
-                    if (sourceId && sourceId !== block.id) {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const position: 'before' | 'after' =
-                        e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-                      moveBlock(sourceId, block.id, position);
-                    }
-                    setDraggingBlockId(null);
-                    setDropTarget(null);
-                    setDragAllowedId(null);
-                  }}
-                  onDragEnd={() => {
-                    setDraggingBlockId(null);
-                    setDropTarget(null);
-                    setDragAllowedId(null);
-                  }}
-                  onClick={() => selectBlock(block.id)}
                   className={`relative group rounded-lg border px-3 py-2.5 transition cursor-pointer ${
                     isDragging
                       ? 'opacity-40 border-dashed border-sky-400/70 bg-slate-900/40'
@@ -688,23 +769,52 @@ export const ScriptWorkspace: React.FC = () => {
                         </div>
                       )}
 
-                      {block.type === 'character' && (
-                        <div className="text-xs text-sky-300 flex items-center gap-2">
-                          <span
-                            title={`立繪 ${block.action}`}
-                            className="p-1 rounded bg-sky-500/15 text-sky-300 shrink-0"
-                          >
-                            <User className="w-3.5 h-3.5" />
-                          </span>
-                          <span className="text-slate-200 font-medium">
-                            {bundle.characters.find((c) => c.id === block.characterId)?.name ??
-                              block.characterId}
-                          </span>
-                          <span className="text-[11px] text-slate-400">
-                            {block.action} · {block.position?.slot ?? 'center'}
-                          </span>
-                        </div>
-                      )}
+                      {block.type === 'character' &&
+                        (block.action === 'exit' ? (
+                          <div className="text-xs text-amber-300 flex items-center gap-2">
+                            <span
+                              title="人物離場"
+                              className="p-1 rounded bg-amber-500/15 text-amber-300 shrink-0"
+                            >
+                              <UserMinus className="w-3.5 h-3.5" />
+                            </span>
+                            <select
+                              value={block.characterId}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) =>
+                                updateBlock(block.id, (b) => {
+                                  if (b.type === 'character') {
+                                    b.characterId = e.target.value;
+                                  }
+                                })
+                              }
+                              className="bg-slate-800 border border-slate-700 rounded px-2 py-0.5 text-xs text-amber-200"
+                            >
+                              {bundle.characters.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                            <span className="text-[11px] text-slate-400">離場</span>
+                          </div>
+                        ) : (
+                          <div className="text-xs text-sky-300 flex items-center gap-2">
+                            <span
+                              title={`立繪 ${block.action}`}
+                              className="p-1 rounded bg-sky-500/15 text-sky-300 shrink-0"
+                            >
+                              <User className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="text-slate-200 font-medium">
+                              {bundle.characters.find((c) => c.id === block.characterId)?.name ??
+                                block.characterId}
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                              {block.action} · {block.position?.slot ?? 'center'}
+                            </span>
+                          </div>
+                        ))}
 
                       {block.type === 'choice' && (
                         <div className="text-xs text-emerald-300 flex items-center gap-2">

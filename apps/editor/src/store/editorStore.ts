@@ -74,6 +74,7 @@ interface EditorState {
   addDialogueAfter: (afterBlockId: string | null) => void;
   addChoiceBlock: () => void;
   addCharacterBlock: (characterId: string, pose: string) => void;
+  addCharacterExitBlock: (characterId: string) => void;
   addBackgroundBlock: (bgAsset: string) => void;
   addBgmBlock: (bgmAsset: string | null) => void;
   addTransitionBlock: (effect?: TransitionEffect) => void;
@@ -395,6 +396,30 @@ export const useEditorStore = create<EditorState>((set) => {
         });
       });
       set({ selectedBlockId: newId, selectedCharacterId: characterId });
+    },
+
+    addCharacterExitBlock: (characterId) => {
+      const newId = `b_exit_${Date.now().toString(36)}`;
+      const { activeSceneId, selectedBlockId } = useEditorStore.getState();
+      mutateBundle((draft) => {
+        const scene = draft.scenes[activeSceneId];
+        if (!scene) return;
+        const idx = selectedBlockId
+          ? scene.blocks.findIndex((b) => b.id === selectedBlockId)
+          : scene.blocks.length - 1;
+        scene.blocks.splice(idx + 1, 0, {
+          id: newId,
+          type: 'character',
+          action: 'exit',
+          characterId,
+          animation: { type: 'fade', durationMs: 300 },
+        });
+      });
+      set({
+        selectedBlockId: newId,
+        selectedCharacterId: null,
+        statusMessage: '已插入人物離場卡片',
+      });
     },
 
     addBackgroundBlock: (bgAsset) => {
