@@ -51,6 +51,9 @@ const ACTION_OPTIONS: { value: NonNullable<UiNode['action']>['type']; label: str
   { value: 'toggle_skip', label: '切換快進 (SKIP)' },
   { value: 'quick_save', label: '快速存檔 (Q.SAVE)' },
   { value: 'quick_load', label: '快速讀檔 (Q.LOAD)' },
+  { value: 'open_save_load', label: '開啟一般存檔介面 (SAVE / LOAD)' },
+  { value: 'open_settings', label: '開啟系統設定 (SETTINGS)' },
+  { value: 'open_story_tree', label: '開啟劇情樹狀圖 (FLOWCHART)' },
   { value: 'open_screen', label: '開啟其他畫面' },
   { value: 'close_screen', label: '關閉當前畫面' },
   { value: 'start_game', label: '開始遊戲' },
@@ -903,26 +906,54 @@ export const UiWorkspace: React.FC = () => {
             {/* Action & Visibility */}
             <div className="space-y-2.5">
               {selectedNode.type === 'Button' && (
-                <label className="block text-xs text-slate-400">
-                  按鈕點擊動作 (Action)
-                  <select
-                    value={selectedNode.action?.type ?? 'none'}
-                    onChange={(e) =>
-                      updateUiNode(selectedNode.id, (n) => {
-                        n.action = {
-                          type: e.target.value as NonNullable<UiNode['action']>['type'],
-                        };
-                      })
-                    }
-                    className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
-                  >
-                    {ACTION_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <>
+                  <label className="block text-xs text-slate-400">
+                    按鈕點擊動作 (Action)
+                    <select
+                      value={selectedNode.action?.type ?? 'none'}
+                      onChange={(e) =>
+                        updateUiNode(selectedNode.id, (n) => {
+                          const nextType = e.target.value as NonNullable<UiNode['action']>['type'];
+                          n.action =
+                            nextType === 'open_screen'
+                              ? { type: nextType, target: n.action?.target ?? 'save_load' }
+                              : { type: nextType };
+                        })
+                      }
+                      className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
+                    >
+                      {ACTION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {selectedNode.action?.type === 'open_screen' && (
+                    <label className="block text-xs text-slate-400">
+                      目標畫面 (Target Screen)
+                      <select
+                        value={selectedNode.action.target ?? 'save_load'}
+                        onChange={(e) =>
+                          updateUiNode(selectedNode.id, (n) => {
+                            n.action = {
+                              type: 'open_screen',
+                              target: e.target.value,
+                            };
+                          })
+                        }
+                        className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
+                      >
+                        {(Object.keys(bundle.uiScreens) as UiScreenId[]).map((id) => (
+                          <option key={id} value={id}>
+                            {bundle.uiScreens[id].title} ({id})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
               )}
 
               <label className="block text-xs text-slate-400">

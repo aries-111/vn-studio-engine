@@ -4,6 +4,7 @@ import { VnAudioManager } from './audio.js';
 import { useLoadProjectFonts } from './fonts.js';
 import { PixiStageRenderer } from './stage.js';
 import { reconstructStageState, type StageSnapshot } from './state.js';
+import { StoryTreeModal } from './story-tree-modal.js';
 import { UiLayerRenderer } from './ui-renderer.js';
 
 export interface VnPlayerProps {
@@ -36,6 +37,22 @@ interface SaveSlotData {
   thumbnail: string | null;
   savedAt: string;
 }
+
+interface PlayerSettings {
+  bgmVolume: number;
+  voiceVolume: number;
+  seVolume: number;
+  textSpeedMs: number;
+  autoPlayDelayMs: number;
+}
+
+const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
+  bgmVolume: 0.7,
+  voiceVolume: 1.0,
+  seVolume: 0.85,
+  textSpeedMs: 28,
+  autoPlayDelayMs: 1600,
+};
 
 function findNextStopBlockId(
   bundle: VnProjectBundle,
@@ -129,10 +146,64 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   const [autoPlay, setAutoPlay] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showBacklog, setShowBacklog] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showStoryTree, setShowStoryTree] = useState(false);
   const [saveModalMode, setSaveModalMode] = useState<'save' | 'load' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [finished, setFinished] = useState(!startAtTitle && initialStop === null);
   const audioRef = useRef<VnAudioManager | null>(null);
+
+  const progressStorageKey = `vn_progress_${bundle.project.id}`;
+  const [unlockedSceneIds, setUnlockedSceneIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(progressStorageKey);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    if (isOnTitle || !cursor?.sceneId) return;
+    setUnlockedSceneIds((prev) => {
+      if (prev.includes(cursor.sceneId)) return prev;
+      const next = [...prev, cursor.sceneId];
+      try {
+        localStorage.setItem(progressStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, [isOnTitle, cursor?.sceneId, progressStorageKey]);
+
+  const settingsStorageKey = `vn_settings_${bundle.project.id}`;
+  const [settings, setSettings] = useState<PlayerSettings>(() => {
+    try {
+      const raw = localStorage.getItem(settingsStorageKey);
+      return raw
+        ? { ...DEFAULT_PLAYER_SETTINGS, ...(JSON.parse(raw) as Partial<PlayerSettings>) }
+        : DEFAULT_PLAYER_SETTINGS;
+    } catch {
+      return DEFAULT_PLAYER_SETTINGS;
+    }
+  });
+
+  const updateSettings = useCallback(
+    (patch: Partial<PlayerSettings>) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...patch };
+        try {
+          localStorage.setItem(settingsStorageKey, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota errors for settings
+        }
+        return next;
+      });
+    },
+    [settingsStorageKey]
+  );
 
   const slotsStorageKey = `vn_saves_${bundle.project.id}`;
   const [saveSlots, setSaveSlots] = useState<Record<number, SaveSlotData>>(() => {
@@ -146,6 +217,9 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
 
   useEffect(() => {
     const manager = new VnAudioManager();
+    manager.setChannelVolume('bgm', settings.bgmVolume);
+    manager.setChannelVolume('voice', settings.voiceVolume);
+    manager.setChannelVolume('se', settings.seVolume);
     audioRef.current = manager;
     return () => {
       manager.destroy();
@@ -156,6 +230,12 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   useEffect(() => {
     audioRef.current?.setMuted(muted);
   }, [muted]);
+
+  useEffect(() => {
+    audioRef.current?.setChannelVolume('bgm', settings.bgmVolume);
+    audioRef.current?.setChannelVolume('voice', settings.voiceVolume);
+    audioRef.current?.setChannelVolume('se', settings.seVolume);
+  }, [settings.bgmVolume, settings.voiceVolume, settings.seVolume]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -223,11 +303,15 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   // Typewriter ticker
   useEffect(() => {
     if (!isTyping) return;
+    if (settings.textSpeedMs <= 0) {
+      setTypedCount(fullText.length);
+      return;
+    }
     const timer = window.setTimeout(() => {
       setTypedCount((c) => Math.min(fullText.length, c + 1));
-    }, 28);
+    }, settings.textSpeedMs);
     return () => window.clearTimeout(timer);
-  }, [isTyping, typedCount, fullText.length]);
+  }, [isTyping, typedCount, fullText.length, settings.textSpeedMs]);
 
   const displaySnapshot: StageSnapshot = useMemo(() => {
     if (!rawSnapshot.dialogue) return rawSnapshot;
@@ -297,7 +381,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   }, [displaySnapshot]);
 
   const advance = useCallback(() => {
-    if (isOnTitle || showBacklog || saveModalMode || finished || !cursor) return;
+    if (isOnTitle || showBacklog || showSettings || showStoryTree || saveModalMode || finished || !cursor) return;
     if (rawSnapshot.choices && rawSnapshot.choices.length > 0) return;
 
     if (isTyping) {
@@ -318,7 +402,19 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
 
     setCursor(nextStop);
     setHistory((prev) => [...prev, nextStop]);
-  }, [isOnTitle, showBacklog, saveModalMode, finished, cursor, rawSnapshot.choices, isTyping, fullText.length, bundle]);
+  }, [
+    isOnTitle,
+    showBacklog,
+    showSettings,
+    showStoryTree,
+    saveModalMode,
+    finished,
+    cursor,
+    rawSnapshot.choices,
+    isTyping,
+    fullText.length,
+    bundle,
+  ]);
 
   const rollback = useCallback(() => {
     if (isOnTitle || history.length <= 1) return;
@@ -331,20 +427,33 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
 
   // Auto-play timer
   useEffect(() => {
-    if (!autoPlay || isTyping || finished || showBacklog) return;
+    if (!autoPlay || isTyping || finished || showBacklog || showSettings || showStoryTree || saveModalMode) return;
     if (rawSnapshot.choices && rawSnapshot.choices.length > 0) return;
-    const t = window.setTimeout(() => advance(), 1600);
+    const t = window.setTimeout(() => advance(), settings.autoPlayDelayMs);
     return () => window.clearTimeout(t);
-  }, [autoPlay, isTyping, finished, showBacklog, rawSnapshot.choices, advance]);
+  }, [
+    autoPlay,
+    isTyping,
+    finished,
+    showBacklog,
+    showSettings,
+    showStoryTree,
+    saveModalMode,
+    rawSnapshot.choices,
+    advance,
+    settings.autoPlayDelayMs,
+  ]);
 
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (saveModalMode) setSaveModalMode(null);
+        if (showStoryTree) setShowStoryTree(false);
+        else if (showSettings) setShowSettings(false);
+        else if (saveModalMode) setSaveModalMode(null);
         else if (showBacklog) setShowBacklog(false);
         else onExit?.();
-      } else if (saveModalMode) {
+      } else if (saveModalMode || showSettings || showStoryTree) {
         return;
       } else if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
@@ -358,7 +467,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [advance, rollback, showBacklog, saveModalMode, onExit]);
+  }, [advance, rollback, showBacklog, showSettings, showStoryTree, saveModalMode, onExit]);
 
   const buildSavePayload = (slotId: number): SaveSlotData | null => {
     if (!cursor) return null;
@@ -388,6 +497,10 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   };
 
   const handleSaveToSlot = (slotId: number) => {
+    if (isOnTitle) {
+      showToast('標題畫面無法存檔');
+      return;
+    }
     const payload = buildSavePayload(slotId);
     if (!payload) return;
     persistSlots({ ...saveSlots, [slotId]: payload });
@@ -399,6 +512,8 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     setVars(Object.fromEntries(bundle.project.variables.map((v) => [v.id, v.defaultValue])));
     setAutoPlay(false);
     setShowBacklog(false);
+    setShowSettings(false);
+    setShowStoryTree(false);
     setSaveModalMode(null);
     setIsOnTitle(false);
     if (!startStop) {
@@ -488,12 +603,38 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
       });
     } else if (actionType === 'quick_save') handleQuickSave();
     else if (actionType === 'quick_load') handleQuickLoad();
-    else if (actionType === 'open_screen' && target === 'backlog') setShowBacklog(true);
-    else if (actionType === 'open_screen' && target === 'save_load') {
+    else if (actionType === 'open_save_load' || (actionType === 'open_screen' && target === 'save_load')) {
+      setShowBacklog(false);
+      setShowSettings(false);
+      setShowStoryTree(false);
       setSaveModalMode(isOnTitle ? 'load' : 'save');
+    } else if (actionType === 'open_settings' || (actionType === 'open_screen' && target === 'settings')) {
+      setShowBacklog(false);
+      setShowStoryTree(false);
+      setSaveModalMode(null);
+      setShowSettings(true);
+    } else if (actionType === 'open_story_tree' || (actionType === 'open_screen' && target === 'story_tree')) {
+      setShowBacklog(false);
+      setShowSettings(false);
+      setSaveModalMode(null);
+      setShowStoryTree(true);
+    } else if (actionType === 'open_screen' && target === 'backlog') {
+      setShowSettings(false);
+      setShowStoryTree(false);
+      setSaveModalMode(null);
+      setShowBacklog(true);
     } else if (actionType === 'open_screen' && target === 'title') {
       setAutoPlay(false);
+      setShowBacklog(false);
+      setShowSettings(false);
+      setShowStoryTree(false);
+      setSaveModalMode(null);
       setIsOnTitle(true);
+    } else if (actionType === 'close_screen') {
+      setShowSettings(false);
+      setShowStoryTree(false);
+      setSaveModalMode(null);
+      setShowBacklog(false);
     } else if (actionType === 'select_choice' && rawSnapshot.choices) {
       const chosen =
         rawSnapshot.choices.find((c) => c.jumpToSceneId === target) ?? rawSnapshot.choices[0];
@@ -547,6 +688,8 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
             onClick={() => {
               setAutoPlay(false);
               setShowBacklog(false);
+              setShowSettings(false);
+              setShowStoryTree(false);
               setSaveModalMode(null);
               setIsOnTitle((v) => !v);
             }}
@@ -592,7 +735,12 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setShowBacklog((v) => !v)}
+            onClick={() => {
+              setShowSettings(false);
+              setShowStoryTree(false);
+              setSaveModalMode(null);
+              setShowBacklog((v) => !v);
+            }}
             style={{
               padding: '4px 10px',
               borderRadius: 6,
@@ -620,7 +768,12 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setSaveModalMode((m) => (m === 'save' ? null : 'save'))}
+            onClick={() => {
+              setShowBacklog(false);
+              setShowSettings(false);
+              setShowStoryTree(false);
+              setSaveModalMode((m) => (m === 'save' ? null : 'save'));
+            }}
             style={{
               padding: '4px 10px',
               borderRadius: 6,
@@ -634,7 +787,12 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setSaveModalMode((m) => (m === 'load' ? null : 'load'))}
+            onClick={() => {
+              setShowBacklog(false);
+              setShowSettings(false);
+              setShowStoryTree(false);
+              setSaveModalMode((m) => (m === 'load' ? null : 'load'));
+            }}
             style={{
               padding: '4px 10px',
               borderRadius: 6,
@@ -673,6 +831,44 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
             }}
           >
             快讀
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowBacklog(false);
+              setShowSettings(false);
+              setSaveModalMode(null);
+              setShowStoryTree((v) => !v);
+            }}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 6,
+              backgroundColor: showStoryTree ? '#0d9488' : '#1e293b',
+              color: '#f8fafc',
+              border: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            🌳 樹狀圖
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowBacklog(false);
+              setShowStoryTree(false);
+              setSaveModalMode(null);
+              setShowSettings((v) => !v);
+            }}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 6,
+              backgroundColor: showSettings ? '#6366f1' : '#1e293b',
+              color: '#f8fafc',
+              border: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            ⚙️ 設定
           </button>
           {onExit && (
             <button
@@ -1104,6 +1300,242 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               })}
             </div>
           </div>
+        )}
+
+        {/* System Settings Modal */}
+        {showSettings && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              inset: 24,
+              backgroundColor: 'rgba(15, 23, 42, 0.96)',
+              border: '1px solid #334155',
+              borderRadius: 16,
+              padding: 24,
+              zIndex: 80,
+              display: 'flex',
+              flexDirection: 'column',
+              color: '#f8fafc',
+              cursor: 'default',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 20,
+                paddingBottom: 14,
+                borderBottom: '1px solid #1e293b',
+              }}
+            >
+              <strong style={{ fontSize: 18 }}>⚙️ 系統設定 (System Settings)</strong>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMuted(false);
+                    updateSettings(DEFAULT_PLAYER_SETTINGS);
+                    showToast('已恢復預設系統設定');
+                  }}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: 8,
+                    backgroundColor: '#1e293b',
+                    color: '#cbd5e1',
+                    border: '1px solid #334155',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                  }}
+                >
+                  恢復預設值
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(false)}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: 8,
+                    backgroundColor: '#334155',
+                    color: '#f8fafc',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                  }}
+                >
+                  關閉 (Esc)
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                overflowY: 'auto',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                gap: 24,
+                alignContent: 'start',
+                maxWidth: 920,
+                width: '100%',
+                margin: '0 auto',
+              }}
+            >
+              {/* Audio Section */}
+              <div
+                style={{
+                  backgroundColor: '#0f172a',
+                  border: '1px solid #1e293b',
+                  borderRadius: 12,
+                  padding: 18,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 16,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong style={{ fontSize: 15, color: '#38bdf8' }}>🔊 音訊設定</strong>
+                  <button
+                    type="button"
+                    onClick={() => setMuted((m) => !m)}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 6,
+                      backgroundColor: muted ? '#b91c1c' : '#1e293b',
+                      color: '#f8fafc',
+                      border: '1px solid #334155',
+                      cursor: 'pointer',
+                      fontSize: 12,
+                    }}
+                  >
+                    {muted ? '🔇 已靜音' : '🔊 正常播放'}
+                  </button>
+                </div>
+
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: '#cbd5e1' }}>背景音樂 (BGM)</span>
+                    <span style={{ color: '#94a3b8' }}>{Math.round(settings.bgmVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(settings.bgmVolume * 100)}
+                    onChange={(e) => updateSettings({ bgmVolume: Number(e.target.value) / 100 })}
+                    style={{ width: '100%', accentColor: '#38bdf8' }}
+                  />
+                </label>
+
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: '#cbd5e1' }}>角色語音 (Voice)</span>
+                    <span style={{ color: '#94a3b8' }}>{Math.round(settings.voiceVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(settings.voiceVolume * 100)}
+                    onChange={(e) => updateSettings({ voiceVolume: Number(e.target.value) / 100 })}
+                    style={{ width: '100%', accentColor: '#38bdf8' }}
+                  />
+                </label>
+
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: '#cbd5e1' }}>互動音效 (SE)</span>
+                    <span style={{ color: '#94a3b8' }}>{Math.round(settings.seVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(settings.seVolume * 100)}
+                    onChange={(e) => updateSettings({ seVolume: Number(e.target.value) / 100 })}
+                    style={{ width: '100%', accentColor: '#38bdf8' }}
+                  />
+                </label>
+              </div>
+
+              {/* Text & Playback Section */}
+              <div
+                style={{
+                  backgroundColor: '#0f172a',
+                  border: '1px solid #1e293b',
+                  borderRadius: 12,
+                  padding: 18,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 16,
+                }}
+              >
+                <strong style={{ fontSize: 15, color: '#f472b6' }}>💬 文字與播放設定</strong>
+
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: '#cbd5e1' }}>文字顯示速度</span>
+                    <span style={{ color: '#94a3b8' }}>
+                      {settings.textSpeedMs === 0
+                        ? '瞬間顯示'
+                        : `${settings.textSpeedMs} ms / 字`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={80}
+                    step={4}
+                    value={80 - settings.textSpeedMs}
+                    onChange={(e) => updateSettings({ textSpeedMs: 80 - Number(e.target.value) })}
+                    style={{ width: '100%', accentColor: '#f472b6' }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#64748b' }}>
+                    <span>慢</span>
+                    <span>適中</span>
+                    <span>瞬間</span>
+                  </div>
+                </label>
+
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: '#cbd5e1' }}>自動播放等待間隔 (AUTO)</span>
+                    <span style={{ color: '#94a3b8' }}>
+                      {(settings.autoPlayDelayMs / 1000).toFixed(1)} 秒
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={500}
+                    max={4000}
+                    step={100}
+                    value={settings.autoPlayDelayMs}
+                    onChange={(e) => updateSettings({ autoPlayDelayMs: Number(e.target.value) })}
+                    style={{ width: '100%', accentColor: '#f472b6' }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#64748b' }}>
+                    <span>0.5 秒</span>
+                    <span>2.0 秒</span>
+                    <span>4.0 秒</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Story Flowchart / Tree Progress Modal */}
+        {showStoryTree && (
+          <StoryTreeModal
+            bundle={bundle}
+            isOnTitle={isOnTitle}
+            currentSceneId={cursor?.sceneId ?? null}
+            currentBlockId={cursor?.blockId ?? null}
+            history={history}
+            unlockedSceneIds={unlockedSceneIds}
+            onClose={() => setShowStoryTree(false)}
+          />
         )}
       </div>
     </div>
