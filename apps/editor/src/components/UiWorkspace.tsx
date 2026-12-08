@@ -1,11 +1,27 @@
 import React, { useEffect, useMemo } from 'react';
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
   Copy,
   Eye,
   EyeOff,
+  Image,
   ImagePlus,
+  Info,
+  Layers,
+  List,
+  ListChecks,
   Lock,
+  MessageSquare,
+  MessageSquareOff,
+  Monitor,
+  MousePointerClick,
   Plus,
+  Radio,
+  SlidersHorizontal,
+  Square,
   Trash2,
   Type,
   Unlock,
@@ -28,20 +44,20 @@ const ANCHORS: { key: UiAnchor; label: string }[] = [
   { key: 'bottom-right', label: '右下' },
 ];
 
-const MOCK_PRESETS: { key: UiMockPreset; label: string }[] = [
-  { key: 'live', label: '即時劇本資料' },
-  { key: 'long_text', label: '超長爆字測試' },
-  { key: 'narration', label: '無名字旁白' },
-  { key: 'choices', label: '分支選項預覽' },
+const MOCK_PRESETS: { key: UiMockPreset; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { key: 'live', label: '即時劇本資料', icon: Radio },
+  { key: 'long_text', label: '超長爆字測試', icon: AlignJustify },
+  { key: 'narration', label: '無名字旁白', icon: MessageSquareOff },
+  { key: 'choices', label: '分支選項預覽', icon: ListChecks },
 ];
 
-const WIDGET_BUTTONS: { type: UiNode['type']; label: string }[] = [
-  { type: 'Panel', label: '面板' },
-  { type: 'Image', label: '圖片' },
-  { type: 'Text', label: '文字' },
-  { type: 'Button', label: '按鈕' },
-  { type: 'DialogueBox', label: '對話框' },
-  { type: 'ChoiceList', label: '選項列' },
+const WIDGET_BUTTONS: { type: UiNode['type']; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { type: 'Panel', label: '面板', icon: Square },
+  { type: 'Image', label: '圖片', icon: Image },
+  { type: 'Text', label: '文字', icon: Type },
+  { type: 'Button', label: '按鈕', icon: MousePointerClick },
+  { type: 'DialogueBox', label: '對話框', icon: MessageSquare },
+  { type: 'ChoiceList', label: '選項列', icon: List },
 ];
 
 const ACTION_OPTIONS: { value: NonNullable<UiNode['action']>['type']; label: string }[] = [
@@ -291,10 +307,11 @@ export const UiWorkspace: React.FC = () => {
   return (
     <div className="flex flex-1 min-h-0 overflow-hidden">
       {/* Left Sidebar: Screens + Add Widget + Layer Tree */}
-      <aside className="w-64 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 overflow-y-auto">
+      <aside className="w-60 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 overflow-y-auto">
         <div className="p-3 border-b border-slate-800">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-            標準畫面 (Screens)
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            <Monitor className="w-3.5 h-3.5 text-rose-400" />
+            畫面
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             {(Object.keys(bundle.uiScreens) as UiScreenId[]).map((id) => (
@@ -302,7 +319,7 @@ export const UiWorkspace: React.FC = () => {
                 key={id}
                 type="button"
                 onClick={() => setActiveUiScreen(id)}
-                className={`px-2 py-1.5 rounded text-xs text-left transition ${
+                className={`px-2 py-1.5 rounded text-xs text-left transition truncate ${
                   id === activeUiScreenId
                     ? 'bg-rose-500/20 text-rose-300 font-medium border border-rose-500/40'
                     : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 border border-transparent'
@@ -315,30 +332,36 @@ export const UiWorkspace: React.FC = () => {
         </div>
 
         <div className="p-3 border-b border-slate-800">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-            新增元件
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            <Plus className="w-3.5 h-3.5 text-sky-400" />
+            元件
           </div>
           <div className="grid grid-cols-3 gap-1">
-            {WIDGET_BUTTONS.map((w) => (
-              <button
-                key={w.type}
-                type="button"
-                onClick={() => addUiNode(w.type)}
-                className="flex items-center justify-center gap-0.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 transition"
-              >
-                <Plus className="w-3 h-3 text-sky-400" />
-                {w.label}
-              </button>
-            ))}
+            {WIDGET_BUTTONS.map((w) => {
+              const Icon = w.icon;
+              return (
+                <button
+                  key={w.type}
+                  type="button"
+                  title={`新增${w.label}`}
+                  onClick={() => addUiNode(w.type)}
+                  className="flex flex-col items-center justify-center gap-1 py-2 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300 hover:text-white transition"
+                >
+                  <Icon className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{w.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <div className="p-3 flex-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-            圖層樹 (Widget Tree)
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            <Layers className="w-3.5 h-3.5 text-slate-400" />
+            圖層
           </div>
           {screen.nodes.length === 0 ? (
-            <div className="text-xs text-slate-500">點擊上方按鈕新增第一個 UI 元件</div>
+            <div className="text-[11px] text-slate-600 text-center py-2">無元件</div>
           ) : (
             <div className="space-y-0.5">{screen.nodes.map((n) => renderLayerRow(n))}</div>
           )}
@@ -347,23 +370,21 @@ export const UiWorkspace: React.FC = () => {
         {/* Custom Font Library */}
         <div className="p-3 border-t border-slate-800">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              自訂字型庫 (Fonts)
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <Type className="w-3.5 h-3.5 text-violet-400" />
+              字型
             </span>
             <button
               type="button"
               onClick={handleImportFont}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-violet-300 transition"
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-violet-300 transition"
               title="匯入 .ttf / .otf / .woff / .woff2 字型檔"
             >
-              <Type className="w-3 h-3" />
-              匯入字型
+              <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
           {(bundle.fonts ?? []).length === 0 ? (
-            <div className="text-[11px] text-slate-500">
-              支援匯入 TTF / OTF / WOFF2，匯入後自動套用為全域字型
-            </div>
+            <div className="text-[11px] text-slate-600 text-center py-1">無自訂字型</div>
           ) : (
             <div className="space-y-1.5">
               {(bundle.fonts ?? []).map((f) => {
@@ -385,13 +406,14 @@ export const UiWorkspace: React.FC = () => {
                       onClick={() =>
                         setPrimaryFont(`"${f.family}", "Noto Sans TC", "Microsoft JhengHei", sans-serif`)
                       }
+                      title="套用為全域預設字型"
                       className={`px-1.5 py-0.5 rounded text-[10px] shrink-0 transition ${
                         isPrimary
                           ? 'bg-violet-500/25 text-violet-200 border border-violet-400/40'
                           : 'bg-slate-900 hover:bg-slate-700 text-slate-300'
                       }`}
                     >
-                      {isPrimary ? '全域中' : '設全域'}
+                      {isPrimary ? '全域' : '套用'}
                     </button>
                     <button
                       type="button"
@@ -411,25 +433,36 @@ export const UiWorkspace: React.FC = () => {
 
       {/* Center: Mock Data Test Bar + Live 1920x1080 UI Canvas */}
       <main className="flex-1 flex flex-col min-w-0 min-h-0">
-        <div className="px-4 py-2 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between gap-2">
-          <span className="text-xs text-slate-400 truncate">
-            拖曳移動、右下角拉縮放、方向鍵微調（Shift+方向鍵 10px）
-          </span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {MOCK_PRESETS.map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                onClick={() => setUiMockPreset(p.key)}
-                className={`px-2.5 py-1 rounded text-xs transition ${
-                  uiMockPreset === p.key
-                    ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                    : 'bg-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
+        <div className="px-3 py-1.5 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs text-slate-300">
+            <Monitor className="w-3.5 h-3.5 text-sky-400" />
+            <span className="font-medium">{screen.title}</span>
+            <span
+              title="拖曳移動 · 右下角拉縮放 · 方向鍵微調 (Shift+方向鍵 10px)"
+              className="text-slate-500 hover:text-slate-300 cursor-help"
+            >
+              <Info className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {MOCK_PRESETS.map((p) => {
+              const Icon = p.icon;
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  title={p.label}
+                  onClick={() => setUiMockPreset(p.key)}
+                  className={`p-1.5 rounded border transition ${
+                    uiMockPreset === p.key
+                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                      : 'bg-slate-800 text-slate-400 border-transparent hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -468,9 +501,10 @@ export const UiWorkspace: React.FC = () => {
       </main>
 
       {/* Right Sidebar: Rich UI Node Inspector */}
-      <aside className="w-80 bg-slate-900 border-l border-slate-800 p-4 overflow-y-auto shrink-0">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3">
-          UI 元件屬性檢查器
+      <aside className="w-76 bg-slate-900 border-l border-slate-800 p-3.5 overflow-y-auto shrink-0">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3">
+          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
+          屬性
         </div>
 
         {selectedNode ? (
@@ -882,24 +916,34 @@ export const UiWorkspace: React.FC = () => {
                 </label>
               </div>
               <div className="grid grid-cols-3 gap-1">
-                {(['left', 'center', 'right'] as const).map((align) => (
-                  <button
-                    key={align}
-                    type="button"
-                    onClick={() =>
-                      updateUiNode(selectedNode.id, (n) => {
-                        n.style.textAlign = align;
-                      })
-                    }
-                    className={`py-1 rounded text-[11px] border ${
-                      (selectedNode.style.textAlign ?? 'left') === align
-                        ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                        : 'bg-slate-800 border-slate-700 text-slate-400'
-                    }`}
-                  >
-                    {align === 'left' ? '靠左' : align === 'center' ? '置中' : '靠右'}
-                  </button>
-                ))}
+                {(
+                  [
+                    { key: 'left', label: '靠左對齊', icon: AlignLeft },
+                    { key: 'center', label: '置中對齊', icon: AlignCenter },
+                    { key: 'right', label: '靠右對齊', icon: AlignRight },
+                  ] as const
+                ).map((align) => {
+                  const Icon = align.icon;
+                  return (
+                    <button
+                      key={align.key}
+                      type="button"
+                      title={align.label}
+                      onClick={() =>
+                        updateUiNode(selectedNode.id, (n) => {
+                          n.style.textAlign = align.key;
+                        })
+                      }
+                      className={`py-1.5 rounded flex items-center justify-center border transition ${
+                        (selectedNode.style.textAlign ?? 'left') === align.key
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                          : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -975,8 +1019,9 @@ export const UiWorkspace: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="text-xs text-slate-500">
-            請在左側圖層樹或畫布上選擇一個 UI 元件，或點「新增元件」建立新的介面元素。
+          <div className="py-6 flex flex-col items-center gap-2 text-xs text-slate-600">
+            <MousePointerClick className="w-5 h-5" />
+            <span>選取 UI 元件</span>
           </div>
         )}
       </aside>

@@ -91,12 +91,30 @@ export const JumpBlockSchema = z.object({
   targetSceneId: z.string().min(1),
 });
 
+export const TransitionEffectSchema = z.enum([
+  'fade_black',
+  'fade_white',
+  'flash_white',
+  'wipe_left',
+  'wipe_right',
+  'zoom_in',
+  'shake',
+]);
+
+export const TransitionBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('transition'),
+  effect: TransitionEffectSchema.default('fade_black'),
+  durationMs: z.number().int().min(100).max(5000).default(700),
+});
+
 export const StoryBlockSchema = z.discriminatedUnion('type', [
   SceneSetupBlockSchema,
   CharacterBlockSchema,
   DialogueBlockSchema,
   ChoiceBlockSchema,
   JumpBlockSchema,
+  TransitionBlockSchema,
 ]);
 
 export const SceneFileSchema = z.object({
@@ -114,5 +132,7 @@ export type DialogueBlock = z.infer<typeof DialogueBlockSchema>;
 export type ChoiceOption = z.infer<typeof ChoiceOptionSchema>;
 export type ChoiceBlock = z.infer<typeof ChoiceBlockSchema>;
 export type JumpBlock = z.infer<typeof JumpBlockSchema>;
+export type TransitionEffect = z.infer<typeof TransitionEffectSchema>;
+export type TransitionBlock = z.infer<typeof TransitionBlockSchema>;
 export type StoryBlock = z.infer<typeof StoryBlockSchema>;
 export type SceneFile = z.infer<typeof SceneFileSchema>;

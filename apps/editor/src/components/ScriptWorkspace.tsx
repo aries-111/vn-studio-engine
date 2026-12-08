@@ -1,19 +1,35 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Clapperboard,
   FileText,
+  FlipHorizontal2,
+  GitFork,
+  GripVertical,
   Image,
   ImagePlus,
+  Info,
+  Maximize2,
+  MessageSquarePlus,
+  Mic,
+  MousePointerClick,
   Music,
   Play,
   Plus,
+  ScrollText,
+  SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   Upload,
+  User,
   UserPlus,
+  Users,
   Volume2,
+  VolumeX,
+  Wand2,
 } from 'lucide-react';
 import { reconstructStageState, VnAudioManager } from '@vn-engine/runtime';
-import type { AudioCategory, StageSlot } from '@vn-engine/schema';
+import type { AudioCategory, StageSlot, TransitionEffect } from '@vn-engine/schema';
 import { importLocalAudio, importLocalImage } from '../services/projectIo';
 import { useEditorStore } from '../store/editorStore';
 import { ScriptImportModal } from './ScriptImportModal';
@@ -27,8 +43,24 @@ const SLOTS: { key: StageSlot; label: string }[] = [
   { key: 'far-right', label: '極右' },
 ];
 
+const TRANSITION_OPTIONS: { value: TransitionEffect; label: string }[] = [
+  { value: 'fade_black', label: '黑幕淡入淡出' },
+  { value: 'fade_white', label: '白幕淡入淡出' },
+  { value: 'flash_white', label: '白光閃爍' },
+  { value: 'wipe_left', label: '向左擦除' },
+  { value: 'wipe_right', label: '向右擦除' },
+  { value: 'zoom_in', label: '鏡頭拉近' },
+  { value: 'shake', label: '畫面震動' },
+];
+
 export const ScriptWorkspace: React.FC = () => {
   const [showImportModal, setShowImportModal] = useState(false);
+  const [dragAllowedId, setDragAllowedId] = useState<string | null>(null);
+  const [draggingBlockId, setDraggingBlockId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    blockId: string;
+    position: 'before' | 'after';
+  } | null>(null);
   const previewAudioRef = useRef<VnAudioManager | null>(null);
 
   useEffect(() => {
@@ -56,7 +88,9 @@ export const ScriptWorkspace: React.FC = () => {
     addCharacterBlock,
     addBackgroundBlock,
     addBgmBlock,
+    addTransitionBlock,
     deleteBlock,
+    moveBlock,
     updateCharacterPositionOnStage,
     addImportedBackground,
     deleteBackground,
@@ -146,19 +180,20 @@ export const ScriptWorkspace: React.FC = () => {
   return (
     <div className="flex flex-1 min-h-0 overflow-hidden">
       {/* Left Sidebar: Scenes & Assets */}
-      <aside className="w-64 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 overflow-y-auto">
+      <aside className="w-60 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 overflow-y-auto">
         <div className="p-3 border-b border-slate-800">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              場景列表
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <Clapperboard className="w-3.5 h-3.5 text-rose-400" />
+              場景
             </span>
             <button
               type="button"
               onClick={() => addScene()}
-              className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-rose-300 transition"
+              title="新增場景"
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 transition"
             >
-              <Plus className="w-3 h-3" />
-              新增
+              <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
           <div className="space-y-1">
@@ -185,17 +220,17 @@ export const ScriptWorkspace: React.FC = () => {
 
         <div className="p-3 border-b border-slate-800">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              角色立繪庫
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <Users className="w-3.5 h-3.5 text-sky-400" />
+              角色
             </span>
             <button
               type="button"
               onClick={handleImportNewCharacter}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300 transition"
-              title="從本機匯入立繪建立新角色"
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 transition"
+              title="匯入新角色立繪"
             >
-              <Upload className="w-3 h-3" />
-              匯入角色
+              <Upload className="w-3.5 h-3.5" />
             </button>
           </div>
           <div className="space-y-1.5">
@@ -207,7 +242,7 @@ export const ScriptWorkspace: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => addCharacterBlock(ch.id, Object.keys(ch.poses)[0] ?? 'normal')}
-                  className="flex-1 flex items-center justify-between px-2.5 py-2 text-xs text-slate-200 min-w-0"
+                  className="flex-1 flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 min-w-0"
                   title="點擊插入角色進場"
                 >
                   <span className="flex items-center gap-2 truncate">
@@ -222,10 +257,10 @@ export const ScriptWorkspace: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleImportPose(ch.id)}
-                  className="px-1.5 py-1 rounded bg-slate-900/80 hover:bg-slate-700 text-[10px] text-slate-300 shrink-0"
+                  className="p-1 rounded bg-slate-900/80 hover:bg-slate-700 text-slate-300 hover:text-sky-300 shrink-0 transition"
                   title="匯入此角色的新表情／姿勢差分圖"
                 >
-                  +差分
+                  <Sparkles className="w-3 h-3" />
                 </button>
                 <button
                   type="button"
@@ -242,17 +277,17 @@ export const ScriptWorkspace: React.FC = () => {
 
         <div className="p-3">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              背景資源
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <Image className="w-3.5 h-3.5 text-amber-400" />
+              背景
             </span>
             <button
               type="button"
               onClick={handleImportBg}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-amber-300 transition"
-              title="從本機匯入 PNG / WebP / JPG 背景圖"
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 transition"
+              title="匯入背景圖 (PNG / WebP / JPG)"
             >
-              <ImagePlus className="w-3 h-3" />
-              匯入背景
+              <ImagePlus className="w-3.5 h-3.5" />
             </button>
           </div>
           <div className="space-y-1.5">
@@ -294,48 +329,62 @@ export const ScriptWorkspace: React.FC = () => {
         {/* Audio Asset Library */}
         <div className="p-3 border-t border-slate-800">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              音訊資源庫
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <Music className="w-3.5 h-3.5 text-emerald-400" />
+              音訊
             </span>
-            <button
-              type="button"
-              onClick={() => previewAudioRef.current?.destroy()}
-              title="停止試聽"
-              className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-rose-300"
-            >
-              <Square className="w-3 h-3" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => addBgmBlock(null)}
+                title="插入「停止 BGM」指令"
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-amber-300 transition"
+              >
+                <VolumeX className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => previewAudioRef.current?.destroy()}
+                title="停止試聽"
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-rose-300 transition"
+              >
+                <Square className="w-3 h-3" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-1 mb-2">
-            {(
-              [
-                { cat: 'bgm', label: '+BGM' },
-                { cat: 'voice', label: '+語音' },
-                { cat: 'se', label: '+音效' },
-              ] as const
-            ).map((btn) => (
-              <button
-                key={btn.cat}
-                type="button"
-                onClick={() => handleImportAudio(btn.cat)}
-                className="py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-emerald-300 transition"
-              >
-                {btn.label}
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => handleImportAudio('bgm')}
+              title="匯入背景音樂 (BGM)"
+              className="flex items-center justify-center gap-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-emerald-300 transition"
+            >
+              <Music className="w-3 h-3" />
+              <span>BGM</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleImportAudio('voice')}
+              title="匯入角色語音 (Voice)"
+              className="flex items-center justify-center gap-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-sky-300 transition"
+            >
+              <Mic className="w-3 h-3" />
+              <span>語音</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleImportAudio('se')}
+              title="匯入互動音效 (SE)"
+              className="flex items-center justify-center gap-1 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-amber-300 transition"
+            >
+              <Volume2 className="w-3 h-3" />
+              <span>音效</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => addBgmBlock(null)}
-            className="w-full mb-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-400 hover:text-slate-200 transition"
-          >
-            插入「停止 BGM」指令
-          </button>
-
           {bundle.audioAssets.length === 0 ? (
-            <div className="text-[11px] text-slate-500">尚未匯入音訊檔（支援 MP3/OGG/WAV）</div>
+            <div className="text-[11px] text-slate-600 text-center py-1">無音訊</div>
           ) : (
             <div className="space-y-1">
               {bundle.audioAssets.map((aud) => (
@@ -361,14 +410,13 @@ export const ScriptWorkspace: React.FC = () => {
                   >
                     {aud.category === 'bgm' ? (
                       <Music className="w-3 h-3 text-emerald-300 shrink-0" />
+                    ) : aud.category === 'voice' ? (
+                      <Mic className="w-3 h-3 text-sky-300 shrink-0" />
                     ) : (
-                      <Volume2 className="w-3 h-3 text-sky-300 shrink-0" />
+                      <Volume2 className="w-3 h-3 text-amber-300 shrink-0" />
                     )}
                     <span className="truncate">{aud.label}</span>
                   </button>
-                  <span className="text-[10px] uppercase text-slate-500 shrink-0">
-                    {aud.category}
-                  </span>
                   <button
                     type="button"
                     onClick={() => deleteAudioAsset(aud.id)}
@@ -413,54 +461,145 @@ export const ScriptWorkspace: React.FC = () => {
 
         {/* Script Card Flow */}
         <div className="flex-1 flex flex-col min-h-0 bg-slate-950">
-          <div className="px-4 py-2 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
-            <span className="text-xs font-medium text-slate-300">
-              劇本卡片流（點擊任一句即時還原舞台，按 Enter 快速新增下一句）
-            </span>
-            <div className="flex items-center gap-1.5">
+          <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
+            <div className="flex items-center gap-2 text-xs text-slate-300">
+              <ScrollText className="w-3.5 h-3.5 text-rose-400" />
+              <span className="font-medium">劇本</span>
+              <span
+                title="點擊卡片還原舞台 · 拖曳調整順序 · 按 Enter 快速新增下一句"
+                className="text-slate-500 hover:text-slate-300 cursor-help"
+              >
+                <Info className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setShowImportModal(true)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-rose-300"
+                title="批次匯入劇本文字"
+                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 transition"
               >
                 <FileText className="w-3.5 h-3.5" />
-                批次匯入文字
+              </button>
+              <button
+                type="button"
+                onClick={() => addTransitionBlock()}
+                title="新增轉場動畫"
+                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-violet-300 transition"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={addChoiceBlock}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-emerald-300"
+                title="新增分支選項"
+                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 transition"
               >
-                <Plus className="w-3.5 h-3.5" />
-                分支選項
+                <GitFork className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => addDialogueAfter(selectedBlockId)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
+                title="新增對白"
+                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
               >
-                <Plus className="w-3.5 h-3.5" />
-                新增對白
+                <MessageSquarePlus className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
           <ScriptImportModal open={showImportModal} onClose={() => setShowImportModal(false)} />
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-2">
+          <div
+            className="flex-1 overflow-y-auto p-3 space-y-2"
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setDropTarget(null);
+              }
+            }}
+          >
             {scene?.blocks.map((block, index) => {
               const isSelected = block.id === selectedBlockId;
+              const isDragging = draggingBlockId === block.id;
+              const isDropBefore =
+                dropTarget?.blockId === block.id && dropTarget.position === 'before';
+              const isDropAfter =
+                dropTarget?.blockId === block.id && dropTarget.position === 'after';
               return (
                 <div
                   key={block.id}
+                  draggable={dragAllowedId === block.id}
+                  onPointerDown={(e) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target?.closest('input, select, textarea, button')) {
+                      setDragAllowedId(null);
+                    } else {
+                      setDragAllowedId(block.id);
+                    }
+                  }}
+                  onPointerUp={() => setDragAllowedId(null)}
+                  onDragStart={(e) => {
+                    if (dragAllowedId !== block.id) {
+                      e.preventDefault();
+                      return;
+                    }
+                    setDraggingBlockId(block.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', block.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!draggingBlockId || draggingBlockId === block.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const position: 'before' | 'after' =
+                      e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                    setDropTarget((prev) =>
+                      prev?.blockId === block.id && prev.position === position
+                        ? prev
+                        : { blockId: block.id, position }
+                    );
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const sourceId = draggingBlockId || e.dataTransfer.getData('text/plain');
+                    if (sourceId && sourceId !== block.id) {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const position: 'before' | 'after' =
+                        e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                      moveBlock(sourceId, block.id, position);
+                    }
+                    setDraggingBlockId(null);
+                    setDropTarget(null);
+                    setDragAllowedId(null);
+                  }}
+                  onDragEnd={() => {
+                    setDraggingBlockId(null);
+                    setDropTarget(null);
+                    setDragAllowedId(null);
+                  }}
                   onClick={() => selectBlock(block.id)}
-                  className={`group rounded-lg border px-3 py-2.5 transition cursor-pointer ${
-                    isSelected
-                      ? 'bg-slate-900 border-rose-400/70 ring-1 ring-rose-400/30'
-                      : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
+                  className={`relative group rounded-lg border px-3 py-2.5 transition cursor-pointer ${
+                    isDragging
+                      ? 'opacity-40 border-dashed border-sky-400/70 bg-slate-900/40'
+                      : isSelected
+                        ? 'bg-slate-900 border-rose-400/70 ring-1 ring-rose-400/30'
+                        : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
                   }`}
                 >
-                  <div className="flex items-start gap-3">
+                  {isDropBefore && (
+                    <div className="pointer-events-none absolute -top-1.5 left-2 right-2 h-0.5 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.9)]" />
+                  )}
+                  {isDropAfter && (
+                    <div className="pointer-events-none absolute -bottom-1.5 left-2 right-2 h-0.5 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.9)]" />
+                  )}
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      title="按住拖曳調整順序"
+                      className="pt-0.5 text-slate-600 group-hover:text-slate-400 cursor-grab active:cursor-grabbing shrink-0"
+                    >
+                      <GripVertical className="w-3.5 h-3.5" />
+                    </span>
                     <span className="text-[11px] font-mono text-slate-500 pt-1 w-6 shrink-0">
                       {String(index + 1).padStart(2, '0')}
                     </span>
@@ -537,37 +676,98 @@ export const ScriptWorkspace: React.FC = () => {
 
                       {block.type === 'scene_setup' && (
                         <div className="text-xs text-amber-300 flex items-center gap-2">
-                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 font-medium">
-                            場景背景
+                          <span
+                            title="場景背景"
+                            className="p-1 rounded bg-amber-500/15 text-amber-300 shrink-0"
+                          >
+                            <Image className="w-3.5 h-3.5" />
                           </span>
-                          <span className="text-slate-300">
-                            切換背景（轉場：{block.bg?.transition ?? 'fade'}）
+                          <span className="text-slate-300 truncate">
+                            {block.bg?.transition ?? 'fade'}
                           </span>
                         </div>
                       )}
 
                       {block.type === 'character' && (
                         <div className="text-xs text-sky-300 flex items-center gap-2">
-                          <span className="px-1.5 py-0.5 rounded bg-sky-500/15 font-medium">
-                            立繪 {block.action}
+                          <span
+                            title={`立繪 ${block.action}`}
+                            className="p-1 rounded bg-sky-500/15 text-sky-300 shrink-0"
+                          >
+                            <User className="w-3.5 h-3.5" />
                           </span>
-                          <span className="text-slate-200">
+                          <span className="text-slate-200 font-medium">
                             {bundle.characters.find((c) => c.id === block.characterId)?.name ??
                               block.characterId}
                           </span>
-                          <span className="text-slate-400">
-                            站位：{block.position?.slot ?? 'center'} (dx:
-                            {block.position?.offsetX ?? 0}, dy:{block.position?.offsetY ?? 0})
+                          <span className="text-[11px] text-slate-400">
+                            {block.action} · {block.position?.slot ?? 'center'}
                           </span>
                         </div>
                       )}
 
                       {block.type === 'choice' && (
-                        <div className="text-xs text-emerald-300">
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 font-medium mr-2">
-                            分支選項
+                        <div className="text-xs text-emerald-300 flex items-center gap-2">
+                          <span
+                            title="分支選項"
+                            className="p-1 rounded bg-emerald-500/15 text-emerald-300 shrink-0"
+                          >
+                            <GitFork className="w-3.5 h-3.5" />
                           </span>
-                          {block.options.map((o) => o.text).join(' / ')}
+                          <span className="truncate">
+                            {block.options.map((o) => o.text).join(' / ')}
+                          </span>
+                        </div>
+                      )}
+
+                      {block.type === 'transition' && (
+                        <div className="text-xs text-violet-300 flex items-center gap-2 flex-wrap">
+                          <span
+                            title="轉場動畫"
+                            className="p-1 rounded bg-violet-500/15 text-violet-300 shrink-0"
+                          >
+                            <Wand2 className="w-3.5 h-3.5" />
+                          </span>
+                          <select
+                            value={block.effect}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              updateBlock(block.id, (b) => {
+                                if (b.type === 'transition') {
+                                  b.effect = e.target.value as TransitionEffect;
+                                }
+                              })
+                            }
+                            className="bg-slate-800 border border-slate-700 rounded px-2 py-0.5 text-xs text-violet-200"
+                          >
+                            {TRANSITION_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="flex items-center gap-1 text-slate-400">
+                            <input
+                              type="number"
+                              min={100}
+                              max={5000}
+                              step={100}
+                              value={block.durationMs}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) =>
+                                updateBlock(block.id, (b) => {
+                                  if (b.type === 'transition') {
+                                    b.durationMs = Math.max(
+                                      100,
+                                      Math.min(5000, Number(e.target.value) || 700)
+                                    );
+                                  }
+                                })
+                              }
+                              className="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-xs text-slate-200 font-mono"
+                            />
+                            <span className="text-[11px]">ms</span>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -592,29 +792,44 @@ export const ScriptWorkspace: React.FC = () => {
       </main>
 
       {/* Right Sidebar: Sprite & Block Inspector */}
-      <aside className="w-72 bg-slate-900 border-l border-slate-800 p-4 overflow-y-auto shrink-0">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3">
-          屬性檢查器
+      <aside className="w-68 bg-slate-900 border-l border-slate-800 p-3.5 overflow-y-auto shrink-0">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3">
+          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
+          屬性
         </div>
 
         {activeStageChar ? (
           <div className="space-y-4">
-            <div className="pb-2 border-b border-slate-800">
-              <div className="text-sm font-semibold text-sky-300">
-                在場立繪：{activeStageChar.name}
+            <div className="pb-2 border-b border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-sky-300 truncate">
+                <User className="w-4 h-4 shrink-0" />
+                <span className="truncate">{activeStageChar.name}</span>
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">
-                可直接在舞台上拖曳位置
-              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  updateCharacterPositionOnStage(activeStageChar.characterId, {
+                    flipX: !activeStageChar.transform.flipX,
+                  })
+                }
+                title="水平翻轉立繪"
+                className={`p-1.5 rounded border transition ${
+                  activeStageChar.transform.flipX
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                    : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5" />
+              </button>
             </div>
 
             <div>
-              <div className="text-xs text-slate-400 mb-1.5">快速站位槽位</div>
               <div className="grid grid-cols-5 gap-1">
                 {SLOTS.map((s) => (
                   <button
                     key={s.key}
                     type="button"
+                    title={`站位：${s.label}`}
                     onClick={() =>
                       updateCharacterPositionOnStage(activeStageChar.characterId, {
                         slot: s.key,
@@ -635,7 +850,7 @@ export const ScriptWorkspace: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-2">
               <label className="text-xs text-slate-400">
-                X 偏移 (px)
+                X
                 <input
                   type="number"
                   value={activeStageChar.transform.offsetX}
@@ -648,7 +863,7 @@ export const ScriptWorkspace: React.FC = () => {
                 />
               </label>
               <label className="text-xs text-slate-400">
-                Y 偏移 (px)
+                Y
                 <input
                   type="number"
                   value={activeStageChar.transform.offsetY}
@@ -663,7 +878,15 @@ export const ScriptWorkspace: React.FC = () => {
             </div>
 
             <label className="block text-xs text-slate-400">
-              縮放比例 ({activeStageChar.transform.scale.toFixed(2)}x)
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1" title="縮放比例">
+                  <Maximize2 className="w-3 h-3" />
+                  縮放
+                </span>
+                <span className="font-mono text-slate-300">
+                  {activeStageChar.transform.scale.toFixed(2)}x
+                </span>
+              </div>
               <input
                 type="range"
                 min="0.4"
@@ -680,35 +903,26 @@ export const ScriptWorkspace: React.FC = () => {
                 className="mt-1.5 w-full accent-sky-400"
               />
             </label>
-
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={activeStageChar.transform.flipX}
-                onChange={(e) =>
-                  updateCharacterPositionOnStage(activeStageChar.characterId, {
-                    flipX: e.target.checked,
-                  })
-                }
-                className="accent-sky-400"
-              />
-              水平翻轉立繪
-            </label>
           </div>
         ) : (
-          <div className="text-xs text-slate-500 leading-relaxed">
-            點擊舞台上的角色立繪即可快速調整 5 槽位站位、縮放與翻轉；點擊下方劇本卡片可即時還原當下演出狀態。
+          <div className="py-6 flex flex-col items-center gap-2 text-xs text-slate-600">
+            <MousePointerClick className="w-5 h-5" />
+            <span>選取舞台立繪或劇本卡片</span>
           </div>
         )}
 
         {selectedBlock?.type === 'dialogue' && (
           <div className="mt-5 pt-4 border-t border-slate-800 space-y-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-              本句對白音訊綁定
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+              <Volume2 className="w-3.5 h-3.5" />
+              音訊
             </div>
 
             <label className="block text-xs text-slate-400">
-              角色語音 (Voice)
+              <span className="flex items-center gap-1">
+                <Mic className="w-3 h-3 text-sky-400" />
+                Voice
+              </span>
               <select
                 value={selectedBlock.voice ?? ''}
                 onChange={(e) =>
@@ -718,7 +932,7 @@ export const ScriptWorkspace: React.FC = () => {
                 }
                 className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
               >
-                <option value="">（無語音）</option>
+                <option value="">（無）</option>
                 {bundle.audioAssets
                   .filter((a) => a.category === 'voice')
                   .map((a) => (
@@ -730,7 +944,10 @@ export const ScriptWorkspace: React.FC = () => {
             </label>
 
             <label className="block text-xs text-slate-400">
-              觸發音效 (SE)
+              <span className="flex items-center gap-1">
+                <Volume2 className="w-3 h-3 text-amber-400" />
+                SE
+              </span>
               <select
                 value={selectedBlock.se ?? ''}
                 onChange={(e) =>
@@ -740,7 +957,7 @@ export const ScriptWorkspace: React.FC = () => {
                 }
                 className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
               >
-                <option value="">（無音效）</option>
+                <option value="">（無）</option>
                 {bundle.audioAssets
                   .filter((a) => a.category === 'se')
                   .map((a) => (

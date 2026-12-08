@@ -11,7 +11,8 @@ export class PixiStageRenderer {
 
   constructor(
     private readonly width = 1920,
-    private readonly height = 1080
+    private readonly height = 1080,
+    private readonly resolution = 2
   ) {}
 
   async mount(host: HTMLElement): Promise<void> {
@@ -22,7 +23,7 @@ export class PixiStageRenderer {
       background: '#0b1020',
       antialias: true,
       autoDensity: true,
-      resolution: 1,
+      resolution: this.resolution,
     });
 
     if (this.destroyed) {

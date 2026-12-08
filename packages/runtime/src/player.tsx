@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChoiceOption, VnProjectBundle } from '@vn-engine/schema';
+import type { ChoiceOption, TransitionEffect, VnProjectBundle } from '@vn-engine/schema';
 import { VnAudioManager } from './audio.js';
 import { useLoadProjectFonts } from './fonts.js';
 import { PixiStageRenderer } from './stage.js';
@@ -54,14 +54,25 @@ const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   autoPlayDelayMs: 1600,
 };
 
+interface ActiveTransition {
+  effect: TransitionEffect;
+  durationMs: number;
+  key: number;
+}
+
 function findNextStopBlockId(
   bundle: VnProjectBundle,
   sceneId: string,
   startIndex: number
-): { sceneId: string; blockId: string } | null {
+): {
+  sceneId: string;
+  blockId: string;
+  transition?: { effect: TransitionEffect; durationMs: number };
+} | null {
   let curSceneId = sceneId;
   let idx = startIndex;
   let safety = 0;
+  let pendingTransition: { effect: TransitionEffect; durationMs: number } | undefined;
 
   while (safety < 64) {
     safety++;
@@ -70,8 +81,11 @@ function findNextStopBlockId(
 
     for (let i = idx; i < scene.blocks.length; i++) {
       const b = scene.blocks[i];
+      if (b.type === 'transition') {
+        pendingTransition = { effect: b.effect, durationMs: b.durationMs };
+      }
       if (b.type === 'dialogue' || b.type === 'choice') {
-        return { sceneId: curSceneId, blockId: b.id };
+        return { sceneId: curSceneId, blockId: b.id, transition: pendingTransition };
       }
       if (b.type === 'jump') {
         curSceneId = b.targetSceneId;
@@ -150,8 +164,29 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   const [showStoryTree, setShowStoryTree] = useState(false);
   const [saveModalMode, setSaveModalMode] = useState<'save' | 'load' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [activeTransition, setActiveTransition] = useState<ActiveTransition | null>(() =>
+    !startAtTitle && initialStop?.transition
+      ? { ...initialStop.transition, key: 1 }
+      : null
+  );
   const [finished, setFinished] = useState(!startAtTitle && initialStop === null);
   const audioRef = useRef<VnAudioManager | null>(null);
+
+  const triggerTransition = useCallback(
+    (t?: { effect: TransitionEffect; durationMs: number }) => {
+      if (!t) return;
+      setActiveTransition({ ...t, key: Date.now() });
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!activeTransition) return;
+    const timer = window.setTimeout(() => {
+      setActiveTransition((cur) => (cur?.key === activeTransition.key ? null : cur));
+    }, activeTransition.durationMs + 40);
+    return () => window.clearTimeout(timer);
+  }, [activeTransition]);
 
   const progressStorageKey = `vn_progress_${bundle.project.id}`;
   const [unlockedSceneIds, setUnlockedSceneIds] = useState<string[]>(() => {
@@ -400,8 +435,9 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
       return;
     }
 
-    setCursor(nextStop);
-    setHistory((prev) => [...prev, nextStop]);
+    setCursor({ sceneId: nextStop.sceneId, blockId: nextStop.blockId });
+    setHistory((prev) => [...prev, { sceneId: nextStop.sceneId, blockId: nextStop.blockId }]);
+    triggerTransition(nextStop.transition);
   }, [
     isOnTitle,
     showBacklog,
@@ -414,6 +450,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     isTyping,
     fullText.length,
     bundle,
+    triggerTransition,
   ]);
 
   const rollback = useCallback(() => {
@@ -523,8 +560,9 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
       return;
     }
     setFinished(false);
-    setCursor(startStop);
-    setHistory([startStop]);
+    setCursor({ sceneId: startStop.sceneId, blockId: startStop.blockId });
+    setHistory([{ sceneId: startStop.sceneId, blockId: startStop.blockId }]);
+    triggerTransition(startStop.transition);
   };
 
   const handleLoadFromSlot = (slotId: number) => {
@@ -589,8 +627,9 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
       return;
     }
     setFinished(false);
-    setCursor(nextStop);
-    setHistory((prev) => [...prev, nextStop]);
+    setCursor({ sceneId: nextStop.sceneId, blockId: nextStop.blockId });
+    setHistory((prev) => [...prev, { sceneId: nextStop.sceneId, blockId: nextStop.blockId }]);
+    triggerTransition(nextStop.transition);
   };
 
   const handleUiAction = (actionType: string, target?: string) => {
@@ -675,16 +714,31 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
           fontSize: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <strong style={{ color: '#34d399' }}>▶ 即時試玩模式</strong>
-          <span style={{ color: '#94a3b8' }}>
-            點擊畫面／Space 推進 · 滾輪上滑／↑ 回滾 · Esc 退出
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <strong style={{ color: '#34d399' }}>▶ 試玩</strong>
+          <span
+            title="點擊畫面／Space 推進 · 滾輪上滑／↑ 回滾 · L 對話紀錄 · Esc 退出"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 18,
+              height: 18,
+              borderRadius: 999,
+              border: '1px solid #334155',
+              color: '#94a3b8',
+              fontSize: 11,
+              cursor: 'help',
+            }}
+          >
+            ?
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
+            title="標題畫面"
             onClick={() => {
               setAutoPlay(false);
               setShowBacklog(false);
@@ -694,7 +748,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               setIsOnTitle((v) => !v);
             }}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: isOnTitle ? '#7c3aed' : '#1e293b',
               color: '#f8fafc',
@@ -702,13 +756,14 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               cursor: 'pointer',
             }}
           >
-            🏠 標題
+            🏠
           </button>
           <button
             type="button"
+            title={muted ? '取消靜音' : '靜音'}
             onClick={() => setMuted((m) => !m)}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: muted ? '#b91c1c' : '#1e293b',
               color: '#f8fafc',
@@ -716,14 +771,15 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               cursor: 'pointer',
             }}
           >
-            {muted ? '🔇 已靜音' : '🔊 音效開'}
+            {muted ? '🔇' : '🔊'}
           </button>
           <button
             type="button"
+            title="回滾上一句 (↑)"
             onClick={rollback}
             disabled={history.length <= 1}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: '#1e293b',
               color: history.length <= 1 ? '#475569' : '#e2e8f0',
@@ -731,10 +787,11 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               cursor: history.length <= 1 ? 'not-allowed' : 'pointer',
             }}
           >
-            回滾上句
+            ↩
           </button>
           <button
             type="button"
+            title="對話紀錄 (L)"
             onClick={() => {
               setShowSettings(false);
               setShowStoryTree(false);
@@ -742,7 +799,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               setShowBacklog((v) => !v);
             }}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: showBacklog ? '#0284c7' : '#1e293b',
               color: '#f8fafc',
@@ -750,24 +807,28 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               cursor: 'pointer',
             }}
           >
-            對話紀錄 (L)
+            📜
           </button>
           <button
             type="button"
+            title={autoPlay ? '關閉自動播放 (AUTO)' : '開啟自動播放 (AUTO)'}
             onClick={() => setAutoPlay((v) => !v)}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: autoPlay ? '#059669' : '#1e293b',
               color: '#f8fafc',
               border: 'none',
               cursor: 'pointer',
+              fontWeight: 700,
+              fontSize: 11,
             }}
           >
-            AUTO {autoPlay ? 'ON' : 'OFF'}
+            AUTO
           </button>
           <button
             type="button"
+            title="存檔介面"
             onClick={() => {
               setShowBacklog(false);
               setShowSettings(false);
@@ -775,7 +836,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               setSaveModalMode((m) => (m === 'save' ? null : 'save'));
             }}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: saveModalMode === 'save' ? '#e11d48' : '#1e293b',
               color: '#f8fafc',
@@ -783,10 +844,11 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               cursor: 'pointer',
             }}
           >
-            💾 存檔
+            💾
           </button>
           <button
             type="button"
+            title="讀檔介面"
             onClick={() => {
               setShowBacklog(false);
               setShowSettings(false);
@@ -794,7 +856,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               setSaveModalMode((m) => (m === 'load' ? null : 'load'));
             }}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: saveModalMode === 'load' ? '#0284c7' : '#1e293b',
               color: '#f8fafc',
@@ -802,38 +864,45 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               cursor: 'pointer',
             }}
           >
-            📂 讀檔
+            📂
           </button>
           <button
             type="button"
+            title="快速存檔 (Q.SAVE)"
             onClick={handleQuickSave}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: '#1e293b',
               color: '#f8fafc',
               border: 'none',
               cursor: 'pointer',
+              fontSize: 11,
+              fontWeight: 600,
             }}
           >
-            快存
+            Q.S
           </button>
           <button
             type="button"
+            title="快速讀檔 (Q.LOAD)"
             onClick={handleQuickLoad}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: '#1e293b',
               color: '#f8fafc',
               border: 'none',
               cursor: 'pointer',
+              fontSize: 11,
+              fontWeight: 600,
             }}
           >
-            快讀
+            Q.L
           </button>
           <button
             type="button"
+            title="劇情樹狀圖"
             onClick={() => {
               setShowBacklog(false);
               setShowSettings(false);
@@ -841,7 +910,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               setShowStoryTree((v) => !v);
             }}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: showStoryTree ? '#0d9488' : '#1e293b',
               color: '#f8fafc',
@@ -849,10 +918,11 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               cursor: 'pointer',
             }}
           >
-            🌳 樹狀圖
+            🌳
           </button>
           <button
             type="button"
+            title="系統設定"
             onClick={() => {
               setShowBacklog(false);
               setShowStoryTree(false);
@@ -860,7 +930,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               setShowSettings((v) => !v);
             }}
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 6,
               backgroundColor: showSettings ? '#6366f1' : '#1e293b',
               color: '#f8fafc',
@@ -868,24 +938,25 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               cursor: 'pointer',
             }}
           >
-            ⚙️ 設定
+            ⚙️
           </button>
           {onExit && (
             <button
               type="button"
+              title="返回編輯器 (Esc)"
               onClick={onExit}
               style={{
-                padding: '4px 12px',
+                padding: '4px 10px',
                 borderRadius: 6,
                 backgroundColor: '#f43f5e',
                 color: '#0f172a',
                 fontWeight: 700,
                 border: 'none',
                 cursor: 'pointer',
-                marginLeft: 6,
+                marginLeft: 4,
               }}
             >
-              返回編輯器
+              ✕
             </button>
           )}
         </div>
@@ -909,6 +980,37 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
           cursor: 'pointer',
         }}
       >
+        <style>{`
+          @keyframes vnTransFade {
+            0% { opacity: 1; }
+            100% { opacity: 0; }
+          }
+          @keyframes vnTransFlash {
+            0% { opacity: 0; }
+            25% { opacity: 1; }
+            100% { opacity: 0; }
+          }
+          @keyframes vnTransWipeLeft {
+            0% { transform: scaleX(1); }
+            100% { transform: scaleX(0); }
+          }
+          @keyframes vnTransWipeRight {
+            0% { transform: scaleX(1); }
+            100% { transform: scaleX(0); }
+          }
+          @keyframes vnTransZoomIn {
+            0% { transform: scale(1.12); }
+            100% { transform: scale(1); }
+          }
+          @keyframes vnTransShake {
+            0%, 100% { transform: translate(0, 0); }
+            15% { transform: translate(-18px, 6px); }
+            30% { transform: translate(16px, -8px); }
+            45% { transform: translate(-12px, -6px); }
+            60% { transform: translate(10px, 6px); }
+            75% { transform: translate(-6px, 3px); }
+          }
+        `}</style>
         <div
           style={{
             position: 'relative',
@@ -928,17 +1030,63 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
               position: 'relative',
             }}
           >
-            <div ref={pixiHostRef} style={{ position: 'absolute', inset: 0 }} />
-            <div style={{ position: 'absolute', inset: 0, zIndex: 20 }}>
-              <UiLayerRenderer
-                screen={activeScreen}
-                theme={bundle.uiTheme}
-                snapshot={displaySnapshot}
-                designWidth={designW}
-                designHeight={designH}
-                onAction={handleUiAction}
-              />
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                animation:
+                  activeTransition?.effect === 'zoom_in'
+                    ? `vnTransZoomIn ${activeTransition.durationMs}ms ease-out forwards`
+                    : activeTransition?.effect === 'shake'
+                      ? `vnTransShake ${activeTransition.durationMs}ms ease-in-out forwards`
+                      : undefined,
+              }}
+            >
+              <div ref={pixiHostRef} style={{ position: 'absolute', inset: 0 }} />
+              <div style={{ position: 'absolute', inset: 0, zIndex: 20 }}>
+                <UiLayerRenderer
+                  screen={activeScreen}
+                  theme={bundle.uiTheme}
+                  snapshot={displaySnapshot}
+                  designWidth={designW}
+                  designHeight={designH}
+                  onAction={handleUiAction}
+                />
+              </div>
             </div>
+
+            {activeTransition &&
+              activeTransition.effect !== 'zoom_in' &&
+              activeTransition.effect !== 'shake' && (
+                <div
+                  key={`trans_overlay_${activeTransition.key}`}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    zIndex: 45,
+                    pointerEvents: 'none',
+                    backgroundColor:
+                      activeTransition.effect === 'fade_white' ||
+                      activeTransition.effect === 'flash_white'
+                        ? '#ffffff'
+                        : '#000000',
+                    transformOrigin:
+                      activeTransition.effect === 'wipe_left'
+                        ? 'left center'
+                        : activeTransition.effect === 'wipe_right'
+                          ? 'right center'
+                          : 'center center',
+                    animation:
+                      activeTransition.effect === 'flash_white'
+                        ? `vnTransFlash ${activeTransition.durationMs}ms ease-out forwards`
+                        : activeTransition.effect === 'wipe_left'
+                          ? `vnTransWipeLeft ${activeTransition.durationMs}ms ease-in-out forwards`
+                          : activeTransition.effect === 'wipe_right'
+                            ? `vnTransWipeRight ${activeTransition.durationMs}ms ease-in-out forwards`
+                            : `vnTransFade ${activeTransition.durationMs}ms ease-out forwards`,
+                  }}
+                />
+              )}
 
             {finished && (
               <div

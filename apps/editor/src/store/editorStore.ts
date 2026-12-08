@@ -5,6 +5,7 @@ import {
   type AudioCategory,
   type SpriteTransform,
   type StoryBlock,
+  type TransitionEffect,
   type UiNode,
   type UiScreenId,
   type VnProjectBundle,
@@ -75,7 +76,9 @@ interface EditorState {
   addCharacterBlock: (characterId: string, pose: string) => void;
   addBackgroundBlock: (bgAsset: string) => void;
   addBgmBlock: (bgmAsset: string | null) => void;
+  addTransitionBlock: (effect?: TransitionEffect) => void;
   deleteBlock: (blockId: string) => void;
+  moveBlock: (fromBlockId: string, toBlockId: string, position: 'before' | 'after') => void;
   updateCharacterPositionOnStage: (characterId: string, patch: Partial<SpriteTransform>, recordHistory?: boolean) => void;
   importPlainTextLines: (payload: ImportPlainTextPayload) => void;
 
@@ -433,6 +436,28 @@ export const useEditorStore = create<EditorState>((set) => {
       });
     },
 
+    addTransitionBlock: (effect = 'fade_black') => {
+      const { activeSceneId, selectedBlockId } = useEditorStore.getState();
+      const newId = `b_trans_${Date.now().toString(36)}`;
+      mutateBundle((draft) => {
+        const scene = draft.scenes[activeSceneId];
+        if (!scene) return;
+        const idx = selectedBlockId
+          ? scene.blocks.findIndex((b) => b.id === selectedBlockId)
+          : -1;
+        scene.blocks.splice(idx >= 0 ? idx + 1 : scene.blocks.length, 0, {
+          id: newId,
+          type: 'transition',
+          effect,
+          durationMs: 700,
+        });
+      });
+      set({
+        selectedBlockId: newId,
+        statusMessage: '已新增轉場動畫卡片',
+      });
+    },
+
     deleteBlock: (blockId) => {
       const { activeSceneId } = useEditorStore.getState();
       mutateBundle((draft) => {
@@ -447,6 +472,36 @@ export const useEditorStore = create<EditorState>((set) => {
             ? state.bundle.scenes[activeSceneId]?.blocks[0]?.id ?? null
             : state.selectedBlockId,
       }));
+    },
+
+    moveBlock: (fromBlockId, toBlockId, position) => {
+      if (fromBlockId === toBlockId) return;
+      const { activeSceneId } = useEditorStore.getState();
+      let moved = false;
+      mutateBundle((draft) => {
+        const scene = draft.scenes[activeSceneId];
+        if (!scene) return;
+        const fromIdx = scene.blocks.findIndex((b) => b.id === fromBlockId);
+        const targetIdxBefore = scene.blocks.findIndex((b) => b.id === toBlockId);
+        if (fromIdx < 0 || targetIdxBefore < 0) return;
+
+        // No-op if the block is already in the exact requested slot
+        const desiredIdx = position === 'after' ? targetIdxBefore + 1 : targetIdxBefore;
+        if (fromIdx === desiredIdx || fromIdx + 1 === desiredIdx) return;
+
+        const [item] = scene.blocks.splice(fromIdx, 1);
+        const targetIdx = scene.blocks.findIndex((b) => b.id === toBlockId);
+        if (targetIdx < 0) {
+          scene.blocks.splice(fromIdx, 0, item);
+          return;
+        }
+        const insertIdx = position === 'after' ? targetIdx + 1 : targetIdx;
+        scene.blocks.splice(insertIdx, 0, item);
+        moved = true;
+      });
+      if (moved) {
+        set({ statusMessage: '已調整劇本卡片順序' });
+      }
     },
 
     updateCharacterPositionOnStage: (characterId, patch, recordHistory = true) => {

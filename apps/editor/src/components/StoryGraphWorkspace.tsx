@@ -13,7 +13,7 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Edit3, Plus, Star, Trash2 } from 'lucide-react';
+import { Edit3, GitBranch, GitFork, Info, MessageSquare, Plus, Star, Trash2 } from 'lucide-react';
 import { useEditorStore } from '../store/editorStore';
 
 interface SceneNodeData extends Record<string, unknown> {
@@ -32,7 +32,7 @@ interface SceneNodeData extends Record<string, unknown> {
 const SceneNode: React.FC<NodeProps<Node<SceneNodeData>>> = ({ data }) => {
   return (
     <div
-      className={`w-64 rounded-xl border shadow-xl transition ${
+      className={`w-60 rounded-xl border shadow-xl transition ${
         data.isStart
           ? 'bg-slate-900 border-amber-400/70 ring-1 ring-amber-400/25'
           : data.isActive
@@ -46,55 +46,59 @@ const SceneNode: React.FC<NodeProps<Node<SceneNodeData>>> = ({ data }) => {
         className="!w-3 !h-3 !bg-sky-400 !border-2 !border-slate-950"
       />
 
-      <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            {data.isStart && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-semibold shrink-0">
-                ★ 起始
-              </span>
-            )}
-            <span className="text-xs font-semibold text-slate-100 truncate">{data.title}</span>
-          </div>
-          <div className="text-[10px] text-slate-500 font-mono mt-0.5">{data.sceneId}</div>
+      <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div className="min-w-0 flex items-center gap-1.5">
+          {data.isStart && (
+            <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
+          )}
+          <span className="text-xs font-semibold text-slate-100 truncate" title={data.title}>
+            {data.title}
+          </span>
         </div>
       </div>
 
-      <div className="px-3.5 py-2.5 flex items-center justify-between text-[11px] text-slate-400">
-        <span>
-          對白 {data.dialogueCount} 句 · 選項 {data.choiceCount} 組
-        </span>
-      </div>
+      <div className="px-3 py-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3 text-[11px] text-slate-400">
+          <span className="flex items-center gap-1" title={`對白 ${data.dialogueCount} 句`}>
+            <MessageSquare className="w-3 h-3 text-slate-500" />
+            {data.dialogueCount}
+          </span>
+          <span className="flex items-center gap-1" title={`分支選項 ${data.choiceCount} 組`}>
+            <GitFork className="w-3 h-3 text-emerald-400/80" />
+            {data.choiceCount}
+          </span>
+        </div>
 
-      <div className="px-3 pb-2.5 flex items-center justify-between gap-1.5">
-        <button
-          type="button"
-          onClick={() => data.onEdit(data.sceneId)}
-          className="flex-1 flex items-center justify-center gap-1 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[11px] font-medium transition"
-        >
-          <Edit3 className="w-3 h-3" />
-          編輯劇本
-        </button>
-        {!data.isStart && (
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => data.onSetStart(data.sceneId)}
-            title="設為起始場景"
-            className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 transition"
+            onClick={() => data.onEdit(data.sceneId)}
+            title="編輯劇本"
+            className="p-1.5 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 transition"
           >
-            <Star className="w-3 h-3" />
+            <Edit3 className="w-3.5 h-3.5" />
           </button>
-        )}
-        {data.canDelete && (
-          <button
-            type="button"
-            onClick={() => data.onDelete(data.sceneId)}
-            title="刪除場景"
-            className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-rose-400 transition"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
-        )}
+          {!data.isStart && (
+            <button
+              type="button"
+              onClick={() => data.onSetStart(data.sceneId)}
+              title="設為起始場景"
+              className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 transition"
+            >
+              <Star className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {data.canDelete && (
+            <button
+              type="button"
+              onClick={() => data.onDelete(data.sceneId)}
+              title="刪除場景"
+              className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-rose-400 transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <Handle
@@ -199,17 +203,24 @@ export const StoryGraphWorkspace: React.FC = () => {
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-slate-950">
-      <div className="px-4 py-2 bg-slate-900/80 border-b border-slate-800 flex items-center justify-between">
-        <span className="text-xs text-slate-300">
-          分支節點圖：拖曳節點整理章節脈絡；從節點底部綠點拉線到另一節點頂部即可建立「跳轉」連線
-        </span>
+      <div className="px-3 py-1.5 bg-slate-900/80 border-b border-slate-800 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-xs text-slate-300">
+          <GitBranch className="w-3.5 h-3.5 text-emerald-400" />
+          <span className="font-medium">分支節點圖</span>
+          <span
+            title="拖曳節點整理章節脈絡；從節點底部綠點拉線至另一節點頂部即可建立跳轉連線"
+            className="text-slate-500 hover:text-slate-300 cursor-help"
+          >
+            <Info className="w-3.5 h-3.5" />
+          </span>
+        </div>
         <button
           type="button"
           onClick={() => addScene()}
-          className="flex items-center gap-1.5 px-3 py-1 rounded bg-rose-500 hover:bg-rose-400 text-slate-950 font-semibold text-xs transition"
+          title="新增場景"
+          className="p-1.5 rounded bg-rose-500 hover:bg-rose-400 text-slate-950 transition"
         >
-          <Plus className="w-3.5 h-3.5" />
-          新增場景
+          <Plus className="w-4 h-4" />
         </button>
       </div>
 
