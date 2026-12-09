@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { UiAnchor, UiNode, UiScreen, UiTheme } from '@vn-engine/schema';
 import type { StageSnapshot } from './state.js';
 
@@ -14,6 +14,7 @@ export interface UiLayerRendererProps {
   onStartDragNode?: (e: React.PointerEvent, node: UiNode) => void;
   onStartResizeNode?: (e: React.PointerEvent, node: UiNode) => void;
   onAction?: (actionType: string, target?: string) => void;
+  onButtonClickSe?: () => void;
   forceShowHiddenConditions?: boolean;
 }
 
@@ -99,8 +100,13 @@ export const UiLayerRenderer: React.FC<UiLayerRendererProps> = ({
   onStartDragNode,
   onStartResizeNode,
   onAction,
+  onButtonClickSe,
   forceShowHiddenConditions = false,
 }) => {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [pressedId, setPressedId] = useState<string | null>(null);
+  const isInteractive = !onStartDragNode;
+
   const renderNode = (node: UiNode, parentW: number, parentH: number) => {
     if (!checkVisible(node, snapshot, forceShowHiddenConditions)) return null;
 
@@ -245,38 +251,73 @@ export const UiLayerRenderer: React.FC<UiLayerRendererProps> = ({
           }}
           onPointerDown={handlePointerDown}
         >
-          {options.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onAction?.('select_choice', opt.jumpToSceneId)}
-              style={{
-                width: '100%',
-                borderRadius: node.style.borderRadius,
-                border:
-                  node.style.borderWidth > 0
-                    ? `${node.style.borderWidth}px solid ${node.style.borderColor ?? 'transparent'}`
-                    : 'none',
-                backdropFilter:
-                  node.style.backdropBlur > 0 ? `blur(${node.style.backdropBlur}px)` : undefined,
-                padding: `${pt}px ${pr}px ${pb}px ${pl}px`,
-                fontFamily: node.style.fontFamily ?? theme.primaryFont,
-                fontSize: node.style.fontSize ?? 28,
-                color: node.style.color ?? theme.textColor,
-                textAlign: node.style.textAlign ?? 'center',
-                cursor: 'pointer',
-                ...buildBackgroundCss(node),
-              }}
-            >
-              {opt.text}
-            </button>
-          ))}
+          {options.map((opt) => {
+            const optKey = `${node.id}_${opt.id}`;
+            const isOptHovered = isInteractive && hoveredId === optKey;
+            const isOptPressed = isInteractive && pressedId === optKey;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onPointerEnter={() => isInteractive && setHoveredId(optKey)}
+                onPointerLeave={() => {
+                  if (!isInteractive) return;
+                  setHoveredId((cur) => (cur === optKey ? null : cur));
+                  setPressedId((cur) => (cur === optKey ? null : cur));
+                }}
+                onPointerDown={() => isInteractive && setPressedId(optKey)}
+                onPointerUp={() => isInteractive && setPressedId(null)}
+                onClick={(e) => {
+                  if (!isInteractive) return;
+                  e.stopPropagation();
+                  onButtonClickSe?.();
+                  onAction?.('select_choice', opt.jumpToSceneId);
+                }}
+                style={{
+                  width: '100%',
+                  borderRadius: node.style.borderRadius,
+                  border:
+                    node.style.borderWidth > 0
+                      ? `${node.style.borderWidth}px solid ${node.style.borderColor ?? 'transparent'}`
+                      : 'none',
+                  backdropFilter:
+                    node.style.backdropBlur > 0 ? `blur(${node.style.backdropBlur}px)` : undefined,
+                  padding: `${pt}px ${pr}px ${pb}px ${pl}px`,
+                  fontFamily: node.style.fontFamily ?? theme.primaryFont,
+                  fontSize: node.style.fontSize ?? 28,
+                  color: node.style.color ?? theme.textColor,
+                  textAlign: node.style.textAlign ?? 'center',
+                  cursor: 'pointer',
+                  transition: 'transform 110ms ease, filter 110ms ease, box-shadow 140ms ease',
+                  transform: isOptPressed
+                    ? 'scale(0.97)'
+                    : isOptHovered
+                      ? 'scale(1.02)'
+                      : 'scale(1)',
+                  filter: isOptPressed
+                    ? 'brightness(0.92)'
+                    : isOptHovered
+                      ? 'brightness(1.14)'
+                      : undefined,
+                  boxShadow: isOptHovered
+                    ? '0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 2px rgba(255, 255, 255, 0.22)'
+                    : undefined,
+                  ...buildBackgroundCss(node),
+                }}
+              >
+                {opt.text}
+              </button>
+            );
+          })}
           {resizeHandle}
         </div>
       );
     }
 
     if (node.type === 'Button') {
+      const isHovered = isInteractive && hoveredId === node.id;
+      const isPressed = isInteractive && pressedId === node.id;
+      const hoverScale = node.hoverStyle?.scale ?? 1.04;
       return (
         <div
           key={node.id}
@@ -286,12 +327,48 @@ export const UiLayerRenderer: React.FC<UiLayerRendererProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
+            transition:
+              'transform 110ms ease, filter 110ms ease, background-color 140ms ease, color 140ms ease, box-shadow 140ms ease',
+            color: isHovered && node.hoverStyle?.color ? node.hoverStyle.color : baseStyle.color,
+            backgroundColor:
+              isHovered && node.hoverStyle?.backgroundColor
+                ? node.hoverStyle.backgroundColor
+                : baseStyle.backgroundColor,
+            transform: isPressed
+              ? 'scale(0.96)'
+              : isHovered
+                ? `scale(${hoverScale})`
+                : 'scale(1)',
+            filter: isPressed
+              ? 'brightness(0.92)'
+              : isHovered
+                ? 'brightness(1.12)'
+                : undefined,
+            boxShadow: isHovered
+              ? '0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 2px rgba(255, 255, 255, 0.2)'
+              : undefined,
           }}
-          onPointerDown={handlePointerDown}
-          onClick={(e) => {
-            if (!onStartDragNode && node.action) {
+          onPointerEnter={() => isInteractive && setHoveredId(node.id)}
+          onPointerLeave={() => {
+            if (!isInteractive) return;
+            setHoveredId((cur) => (cur === node.id ? null : cur));
+            setPressedId((cur) => (cur === node.id ? null : cur));
+          }}
+          onPointerDown={(e) => {
+            if (isInteractive) {
               e.stopPropagation();
-              onAction?.(node.action.type, node.action.target);
+              setPressedId(node.id);
+            }
+            handlePointerDown(e);
+          }}
+          onPointerUp={() => isInteractive && setPressedId(null)}
+          onClick={(e) => {
+            if (isInteractive) {
+              e.stopPropagation();
+              onButtonClickSe?.();
+              if (node.action) {
+                onAction?.(node.action.type, node.action.target);
+              }
             }
           }}
         >

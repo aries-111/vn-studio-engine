@@ -717,7 +717,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <strong style={{ color: '#34d399' }}>▶ 試玩</strong>
           <span
-            title="點擊畫面／Space 推進 · 滾輪上滑／↑ 回滾 · L 對話紀錄 · Esc 退出"
+            title="點擊畫面／Space 推進 · 滾輪上滑／L 對話紀錄 · ↑ 回滾 · Esc 退出"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -967,7 +967,16 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
         ref={outerRef}
         onClick={advance}
         onWheel={(e) => {
-          if (e.deltaY < -20) rollback();
+          if (
+            e.deltaY < -20 &&
+            !isOnTitle &&
+            !showBacklog &&
+            !saveModalMode &&
+            !showSettings &&
+            !showStoryTree
+          ) {
+            setShowBacklog(true);
+          }
         }}
         style={{
           flex: 1,
@@ -1051,6 +1060,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
                   designWidth={designW}
                   designHeight={designH}
                   onAction={handleUiAction}
+                  onButtonClickSe={() => audioRef.current?.playSe(bundle.uiTheme.buttonClickSe)}
                 />
               </div>
             </div>

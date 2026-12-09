@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   AlignCenter,
   AlignJustify,
@@ -18,6 +18,7 @@ import {
   MessageSquareOff,
   Monitor,
   MousePointerClick,
+  Play,
   Plus,
   Radio,
   SlidersHorizontal,
@@ -25,10 +26,11 @@ import {
   Trash2,
   Type,
   Unlock,
+  Volume2,
 } from 'lucide-react';
-import { reconstructStageState, type StageSnapshot } from '@vn-engine/runtime';
+import { reconstructStageState, VnAudioManager, type StageSnapshot } from '@vn-engine/runtime';
 import type { UiAnchor, UiNode, UiScreenId } from '@vn-engine/schema';
-import { importLocalFont, importLocalImage } from '../services/projectIo';
+import { importLocalAudio, importLocalFont, importLocalImage } from '../services/projectIo';
 import { useEditorStore, type UiMockPreset } from '../store/editorStore';
 import { StageCanvas } from './StageCanvas';
 
@@ -87,6 +89,17 @@ function findNode(nodes: UiNode[], id: string | null): UiNode | null {
 }
 
 export const UiWorkspace: React.FC = () => {
+  const previewAudioRef = useRef<VnAudioManager | null>(null);
+
+  useEffect(() => {
+    const mgr = new VnAudioManager();
+    previewAudioRef.current = mgr;
+    return () => {
+      mgr.destroy();
+      previewAudioRef.current = null;
+    };
+  }, []);
+
   const {
     bundle,
     projectDir,
@@ -102,11 +115,27 @@ export const UiWorkspace: React.FC = () => {
     addUiNode,
     duplicateUiNode,
     deleteUiNode,
+    addImportedAudio,
+    deleteAudioAsset,
+    setButtonClickSe,
     addImportedFont,
     deleteFontAsset,
     setPrimaryFont,
     setStatusMessage,
   } = useEditorStore();
+
+  const handleImportClickSe = async () => {
+    try {
+      const aud = await importLocalAudio('se', projectDir);
+      if (aud) {
+        addImportedAudio('se', aud.label, aud.assetUrl);
+        setButtonClickSe(aud.assetUrl);
+        previewAudioRef.current?.playSe(aud.assetUrl);
+      }
+    } catch (err) {
+      setStatusMessage(`匯入點擊音效失敗：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
 
   const handleImportFont = async () => {
     try {
@@ -364,6 +393,73 @@ export const UiWorkspace: React.FC = () => {
             <div className="text-[11px] text-slate-600 text-center py-2">無元件</div>
           ) : (
             <div className="space-y-0.5">{screen.nodes.map((n) => renderLayerRow(n))}</div>
+          )}
+        </div>
+
+        {/* Button Click Sound Effect */}
+        <div className="p-3 border-t border-slate-800">
+          <div className="flex items-center justify-between mb-2">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <Volume2 className="w-3.5 h-3.5 text-amber-400" />
+              點擊音效
+            </span>
+            <button
+              type="button"
+              onClick={handleImportClickSe}
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 transition"
+              title="匯入自訂按鈕點擊音效 (.mp3 / .ogg / .wav)"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {(bundle.audioAssets ?? []).filter((a) => a.category === 'se').length === 0 ? (
+            <div className="text-[11px] text-slate-600 text-center py-1">無自訂音效</div>
+          ) : (
+            <div className="space-y-1.5">
+              {(bundle.audioAssets ?? [])
+                .filter((a) => a.category === 'se')
+                .map((se) => {
+                  const isActive = bundle.uiTheme.buttonClickSe === se.asset;
+                  return (
+                    <div
+                      key={se.id}
+                      className="flex items-center justify-between gap-1 rounded bg-slate-800/70 px-2 py-1.5 text-xs text-slate-200"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => previewAudioRef.current?.playSe(se.asset)}
+                        title="試聽音效"
+                        className="p-0.5 text-emerald-400 hover:text-emerald-300 shrink-0"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                      </button>
+                      <span className="truncate flex-1" title={se.label}>
+                        {se.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setButtonClickSe(isActive ? null : se.asset)}
+                        title={isActive ? '取消按鈕點擊音效' : '設為全域按鈕點擊音效'}
+                        className={`px-1.5 py-0.5 rounded text-[10px] shrink-0 transition ${
+                          isActive
+                            ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                            : 'bg-slate-900 hover:bg-slate-700 text-slate-300'
+                        }`}
+                      >
+                        {isActive ? '啟用' : '套用'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteAudioAsset(se.id)}
+                        title="刪除此音效"
+                        className="p-0.5 rounded text-slate-500 hover:text-rose-400 shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
           )}
         </div>
 

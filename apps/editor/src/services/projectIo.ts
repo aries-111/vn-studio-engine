@@ -191,12 +191,17 @@ async function mapBundleAssetsAsync(
     )
   );
 
+  const uiTheme = bundle.uiTheme.buttonClickSe
+    ? { ...bundle.uiTheme, buttonClickSe: await mapper(bundle.uiTheme.buttonClickSe) }
+    : bundle.uiTheme;
+
   return {
     ...bundle,
     backgrounds,
     audioAssets,
     fonts,
     characters,
+    uiTheme,
     uiScreens,
     scenes,
   };

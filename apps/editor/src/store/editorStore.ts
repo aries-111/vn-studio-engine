@@ -90,6 +90,7 @@ interface EditorState {
   addImportedFont: (label: string, asset: string) => void;
   deleteFontAsset: (fontId: string) => void;
   setPrimaryFont: (fontFamily: string) => void;
+  setButtonClickSe: (asset: string | null) => void;
   addCharacterWithPose: (name: string, poseLabel: string, asset: string) => void;
   deleteCharacter: (characterId: string) => void;
   addPoseToCharacter: (characterId: string, poseLabel: string, asset: string) => void;
@@ -639,7 +640,11 @@ export const useEditorStore = create<EditorState>((set) => {
 
     deleteAudioAsset: (audioId) => {
       mutateBundle((draft) => {
+        const target = draft.audioAssets.find((a) => a.id === audioId);
         draft.audioAssets = draft.audioAssets.filter((a) => a.id !== audioId);
+        if (target && draft.uiTheme.buttonClickSe === target.asset) {
+          draft.uiTheme.buttonClickSe = null;
+        }
       });
       set({ statusMessage: '已刪除音訊資源' });
     },
@@ -672,6 +677,13 @@ export const useEditorStore = create<EditorState>((set) => {
         draft.uiTheme.primaryFont = fontFamily;
       });
       set({ statusMessage: '已更新全域預設字型' });
+    },
+
+    setButtonClickSe: (asset) => {
+      mutateBundle((draft) => {
+        draft.uiTheme.buttonClickSe = asset;
+      });
+      set({ statusMessage: asset ? '已套用按鈕點擊音效' : '已取消按鈕點擊音效' });
     },
 
     addCharacterWithPose: (name, poseLabel, asset) => {

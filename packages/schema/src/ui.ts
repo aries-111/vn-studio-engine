@@ -150,6 +150,7 @@ export const UiThemeSchema = z.object({
   accentColor: z.string().default('#FF8FA3'),
   surfaceColor: z.string().default('rgba(15, 23, 42, 0.82)'),
   textColor: z.string().default('#F8FAFC'),
+  buttonClickSe: z.string().nullable().optional(),
 });
 
 export type UiScreenId = z.infer<typeof UiScreenIdSchema>;
