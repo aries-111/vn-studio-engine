@@ -4,6 +4,8 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   EyeOff,
@@ -115,6 +117,7 @@ export const UiWorkspace: React.FC = () => {
     addUiNode,
     duplicateUiNode,
     deleteUiNode,
+    moveUiNodeOrder,
     addImportedAudio,
     deleteAudioAsset,
     setButtonClickSe,
@@ -259,7 +262,12 @@ export const UiWorkspace: React.FC = () => {
     }
   };
 
-  const renderLayerRow = (node: UiNode, depth = 0) => (
+  const renderLayerRow = (
+    node: UiNode,
+    depth = 0,
+    index = 0,
+    siblingCount = 1
+  ) => (
     <React.Fragment key={node.id}>
       <div
         onClick={() => selectUiNode(node.id)}
@@ -275,6 +283,30 @@ export const UiWorkspace: React.FC = () => {
           {node.name}
         </span>
         <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            disabled={index === 0}
+            onClick={(e) => {
+              e.stopPropagation();
+              moveUiNodeOrder(node.id, 'up');
+            }}
+            title="上移圖層"
+            className="p-0.5 text-slate-400 hover:text-sky-300 disabled:opacity-25 disabled:cursor-not-allowed"
+          >
+            <ChevronUp className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={index >= siblingCount - 1}
+            onClick={(e) => {
+              e.stopPropagation();
+              moveUiNodeOrder(node.id, 'down');
+            }}
+            title="下移圖層"
+            className="p-0.5 text-slate-400 hover:text-sky-300 disabled:opacity-25 disabled:cursor-not-allowed"
+          >
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             onClick={(e) => {
@@ -329,7 +361,7 @@ export const UiWorkspace: React.FC = () => {
           </button>
         </div>
       </div>
-      {node.children.map((c) => renderLayerRow(c, depth + 1))}
+      {node.children.map((c, idx) => renderLayerRow(c, depth + 1, idx, node.children.length))}
     </React.Fragment>
   );
 
@@ -392,7 +424,9 @@ export const UiWorkspace: React.FC = () => {
           {screen.nodes.length === 0 ? (
             <div className="text-[11px] text-slate-600 text-center py-2">無元件</div>
           ) : (
-            <div className="space-y-0.5">{screen.nodes.map((n) => renderLayerRow(n))}</div>
+            <div className="space-y-0.5">
+              {screen.nodes.map((n, idx) => renderLayerRow(n, 0, idx, screen.nodes.length))}
+            </div>
           )}
         </div>
 

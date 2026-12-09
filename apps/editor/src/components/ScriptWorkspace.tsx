@@ -211,6 +211,9 @@ export const ScriptWorkspace: React.FC = () => {
       const aud = await importLocalAudio(category, projectDir);
       if (aud) {
         addImportedAudio(category, aud.label, aud.assetUrl);
+        if (category === 'bgm') {
+          addBgmBlock(aud.assetUrl);
+        }
       }
     } catch (err) {
       setStatusMessage(`匯入音訊失敗：${err instanceof Error ? err.message : String(err)}`);
@@ -529,6 +532,16 @@ export const ScriptWorkspace: React.FC = () => {
                     )}
                     <span className="truncate">{aud.label}</span>
                   </button>
+                  {aud.category === 'bgm' && (
+                    <button
+                      type="button"
+                      onClick={() => addBgmBlock(aud.asset)}
+                      title="插入此 BGM 至劇本"
+                      className="p-0.5 rounded bg-slate-900/80 hover:bg-slate-700 text-emerald-300 shrink-0 transition"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => deleteAudioAsset(aud.id)}
@@ -592,6 +605,17 @@ export const ScriptWorkspace: React.FC = () => {
                 className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 transition"
               >
                 <FileText className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const firstBgm = bundle.audioAssets.find((a) => a.category === 'bgm');
+                  addBgmBlock(firstBgm ? firstBgm.asset : null);
+                }}
+                title="新增 BGM 音樂卡片"
+                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 transition"
+              >
+                <Music className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
@@ -756,16 +780,63 @@ export const ScriptWorkspace: React.FC = () => {
                       )}
 
                       {block.type === 'scene_setup' && (
-                        <div className="text-xs text-amber-300 flex items-center gap-2">
-                          <span
-                            title="場景背景"
-                            className="p-1 rounded bg-amber-500/15 text-amber-300 shrink-0"
-                          >
-                            <Image className="w-3.5 h-3.5" />
-                          </span>
-                          <span className="text-slate-300 truncate">
-                            {block.bg?.transition ?? 'fade'}
-                          </span>
+                        <div className="space-y-1.5">
+                          {block.bg && (
+                            <div className="text-xs text-amber-300 flex items-center gap-2">
+                              <span
+                                title="場景背景"
+                                className="p-1 rounded bg-amber-500/15 text-amber-300 shrink-0"
+                              >
+                                <Image className="w-3.5 h-3.5" />
+                              </span>
+                              <span className="text-slate-200 truncate">
+                                {bundle.backgrounds.find((bg) => bg.asset === block.bg?.asset)?.label ??
+                                  '場景背景'}
+                              </span>
+                              <span className="text-[11px] text-slate-400 shrink-0">
+                                {block.bg.transition}
+                              </span>
+                            </div>
+                          )}
+                          {block.bgm !== undefined && (
+                            <div className="text-xs text-emerald-300 flex items-center gap-2">
+                              <span
+                                title={block.bgm.asset ? '播放 BGM' : '停止 BGM'}
+                                className={`p-1 rounded shrink-0 ${
+                                  block.bgm.asset
+                                    ? 'bg-emerald-500/15 text-emerald-300'
+                                    : 'bg-slate-800 text-slate-400'
+                                }`}
+                              >
+                                {block.bgm.asset ? (
+                                  <Music className="w-3.5 h-3.5" />
+                                ) : (
+                                  <VolumeX className="w-3.5 h-3.5" />
+                                )}
+                              </span>
+                              <select
+                                value={block.bgm.asset ?? ''}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) =>
+                                  updateBlock(block.id, (b) => {
+                                    if (b.type === 'scene_setup' && b.bgm !== undefined) {
+                                      b.bgm.asset = e.target.value || null;
+                                    }
+                                  })
+                                }
+                                className="bg-slate-800 border border-slate-700 rounded px-2 py-0.5 text-xs text-emerald-200 max-w-52 truncate"
+                              >
+                                <option value="">（停止 BGM）</option>
+                                {bundle.audioAssets
+                                  .filter((a) => a.category === 'bgm')
+                                  .map((a) => (
+                                    <option key={a.id} value={a.asset}>
+                                      {a.label}
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -933,6 +1004,32 @@ export const ScriptWorkspace: React.FC = () => {
               </button>
             </div>
 
+            {selectedBlock?.type === 'character' &&
+              selectedBlock.action !== 'exit' &&
+              selectedBlock.characterId === activeStageChar.characterId && (
+                <label className="block text-xs text-slate-400">
+                  表情／差分
+                  <select
+                    value={selectedBlock.pose ?? activeStageChar.pose}
+                    onChange={(e) =>
+                      updateBlock(selectedBlock.id, (b) => {
+                        if (b.type === 'character') b.pose = e.target.value;
+                      })
+                    }
+                    className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    {Object.entries(
+                      bundle.characters.find((c) => c.id === activeStageChar.characterId)?.poses ??
+                        {}
+                    ).map(([poseKey, poseVal]) => (
+                      <option key={poseKey} value={poseKey}>
+                        {poseVal.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
             <div>
               <div className="grid grid-cols-5 gap-1">
                 {SLOTS.map((s) => (
@@ -1018,6 +1115,59 @@ export const ScriptWorkspace: React.FC = () => {
           <div className="py-6 flex flex-col items-center gap-2 text-xs text-slate-600">
             <MousePointerClick className="w-5 h-5" />
             <span>選取舞台立繪或劇本卡片</span>
+          </div>
+        )}
+
+        {selectedBlock?.type === 'scene_setup' && selectedBlock.bgm !== undefined && (
+          <div className="mt-5 pt-4 border-t border-slate-800 space-y-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+              <Music className="w-3.5 h-3.5" />
+              BGM 設定
+            </div>
+            <label className="block text-xs text-slate-400">
+              <div className="flex items-center justify-between">
+                <span>音量</span>
+                <span className="font-mono text-slate-300">
+                  {Math.round(selectedBlock.bgm.volume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={Math.round(selectedBlock.bgm.volume * 100)}
+                onChange={(e) =>
+                  updateBlock(
+                    selectedBlock.id,
+                    (b) => {
+                      if (b.type === 'scene_setup' && b.bgm !== undefined) {
+                        b.bgm.volume = Number(e.target.value) / 100;
+                      }
+                    },
+                    false
+                  )
+                }
+                className="mt-1 w-full accent-emerald-400"
+              />
+            </label>
+            <label className="block text-xs text-slate-400">
+              淡入時間 (ms)
+              <input
+                type="number"
+                min={0}
+                max={5000}
+                step={100}
+                value={selectedBlock.bgm.fadeInMs}
+                onChange={(e) =>
+                  updateBlock(selectedBlock.id, (b) => {
+                    if (b.type === 'scene_setup' && b.bgm !== undefined) {
+                      b.bgm.fadeInMs = Math.max(0, Number(e.target.value) || 0);
+                    }
+                  })
+                }
+                className="mt-1 w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"
+              />
+            </label>
           </div>
         )}
 

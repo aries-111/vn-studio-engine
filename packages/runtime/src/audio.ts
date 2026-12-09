@@ -54,6 +54,7 @@ export class VnAudioManager {
     const targetVol = Math.max(0, Math.min(1, this.volumes.bgm * volumeMultiplier));
     const howl = new Howl({
       src: [src],
+      html5: src.startsWith('blob:'),
       loop: true,
       volume: fadeMs > 0 ? 0 : targetVol,
     });
@@ -90,6 +91,7 @@ export class VnAudioManager {
     if (!src) return;
     const howl = new Howl({
       src: [src],
+      html5: src.startsWith('blob:'),
       loop: false,
       volume: this.volumes.voice,
     });
@@ -109,6 +111,7 @@ export class VnAudioManager {
     if (!src) return;
     const howl = new Howl({
       src: [src],
+      html5: src.startsWith('blob:'),
       loop: false,
       volume: this.volumes.se,
       onend: () => {

@@ -158,6 +158,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
 
   const [typedCount, setTypedCount] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
+  const [skipMode, setSkipMode] = useState(false);
   const [muted, setMuted] = useState(false);
   const [showBacklog, setShowBacklog] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -432,6 +433,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     if (!nextStop) {
       setFinished(true);
       setAutoPlay(false);
+      setSkipMode(false);
       return;
     }
 
@@ -456,6 +458,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   const rollback = useCallback(() => {
     if (isOnTitle || history.length <= 1) return;
     setAutoPlay(false);
+    setSkipMode(false);
     setFinished(false);
     const nextHist = history.slice(0, -1);
     setHistory(nextHist);
@@ -464,12 +467,13 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
 
   // Auto-play timer
   useEffect(() => {
-    if (!autoPlay || isTyping || finished || showBacklog || showSettings || showStoryTree || saveModalMode) return;
+    if (!autoPlay || skipMode || isTyping || finished || showBacklog || showSettings || showStoryTree || saveModalMode) return;
     if (rawSnapshot.choices && rawSnapshot.choices.length > 0) return;
     const t = window.setTimeout(() => advance(), settings.autoPlayDelayMs);
     return () => window.clearTimeout(t);
   }, [
     autoPlay,
+    skipMode,
     isTyping,
     finished,
     showBacklog,
@@ -479,6 +483,33 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
     rawSnapshot.choices,
     advance,
     settings.autoPlayDelayMs,
+  ]);
+
+  // Fast-forward (Skip) timer
+  useEffect(() => {
+    if (!skipMode || isOnTitle || finished || showBacklog || showSettings || showStoryTree || saveModalMode) return;
+    if (rawSnapshot.choices && rawSnapshot.choices.length > 0) {
+      setSkipMode(false);
+      return;
+    }
+    if (isTyping) {
+      setTypedCount(fullText.length);
+      return;
+    }
+    const t = window.setTimeout(() => advance(), 85);
+    return () => window.clearTimeout(t);
+  }, [
+    skipMode,
+    isOnTitle,
+    isTyping,
+    finished,
+    showBacklog,
+    showSettings,
+    showStoryTree,
+    saveModalMode,
+    rawSnapshot.choices,
+    fullText.length,
+    advance,
   ]);
 
   // Keyboard shortcuts
@@ -633,11 +664,22 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
   };
 
   const handleUiAction = (actionType: string, target?: string) => {
-    if (actionType === 'start_game') handleStartNewGame();
-    else if (actionType === 'next_line') advance();
-    else if (actionType === 'toggle_auto_play') {
+    if (actionType === 'start_game') {
+      setSkipMode(false);
+      handleStartNewGame();
+    } else if (actionType === 'next_line') {
+      setSkipMode(false);
+      advance();
+    } else if (actionType === 'toggle_auto_play') {
+      setSkipMode(false);
       setAutoPlay((v) => {
         showToast(!v ? '已開啟自動播放 (AUTO)' : '已關閉自動播放');
+        return !v;
+      });
+    } else if (actionType === 'toggle_skip') {
+      setAutoPlay(false);
+      setSkipMode((v) => {
+        showToast(!v ? '已開啟快進 (SKIP)' : '已關閉快進');
         return !v;
       });
     } else if (actionType === 'quick_save') handleQuickSave();
@@ -664,6 +706,7 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
       setShowBacklog(true);
     } else if (actionType === 'open_screen' && target === 'title') {
       setAutoPlay(false);
+      setSkipMode(false);
       setShowBacklog(false);
       setShowSettings(false);
       setShowStoryTree(false);
@@ -812,7 +855,10 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
           <button
             type="button"
             title={autoPlay ? '關閉自動播放 (AUTO)' : '開啟自動播放 (AUTO)'}
-            onClick={() => setAutoPlay((v) => !v)}
+            onClick={() => {
+              setSkipMode(false);
+              setAutoPlay((v) => !v);
+            }}
             style={{
               padding: '4px 8px',
               borderRadius: 6,
@@ -825,6 +871,26 @@ export const VnPlayer: React.FC<VnPlayerProps> = ({
             }}
           >
             AUTO
+          </button>
+          <button
+            type="button"
+            title={skipMode ? '關閉快進 (SKIP)' : '開啟快進 (SKIP)'}
+            onClick={() => {
+              setAutoPlay(false);
+              setSkipMode((v) => !v);
+            }}
+            style={{
+              padding: '4px 8px',
+              borderRadius: 6,
+              backgroundColor: skipMode ? '#d97706' : '#1e293b',
+              color: '#f8fafc',
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: 700,
+              fontSize: 11,
+            }}
+          >
+            SKIP
           </button>
           <button
             type="button"

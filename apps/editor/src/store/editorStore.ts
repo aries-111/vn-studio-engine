@@ -99,6 +99,7 @@ interface EditorState {
   addUiNode: (type: UiNode['type']) => void;
   duplicateUiNode: (nodeId: string) => void;
   deleteUiNode: (nodeId: string) => void;
+  moveUiNodeOrder: (nodeId: string, direction: 'up' | 'down') => void;
 }
 
 function findUiNode(nodes: UiNode[], id: string): UiNode | null {
@@ -253,7 +254,18 @@ export const useEditorStore = create<EditorState>((set) => {
       });
       set({ statusMessage: `已建立跳轉連線：${sourceSceneId} → ${targetSceneId}` });
     },
-    selectBlock: (blockId) => set({ selectedBlockId: blockId }),
+    selectBlock: (blockId) =>
+      set((state) => {
+        const scene = state.bundle.scenes[state.activeSceneId];
+        const block = blockId ? scene?.blocks.find((b) => b.id === blockId) : undefined;
+        if (block?.type === 'character') {
+          return {
+            selectedBlockId: blockId,
+            selectedCharacterId: block.action === 'exit' ? null : block.characterId,
+          };
+        }
+        return { selectedBlockId: blockId };
+      }),
     selectCharacter: (characterId) => set({ selectedCharacterId: characterId }),
     setActiveUiScreen: (screenId) =>
       set((state) => ({
@@ -841,6 +853,43 @@ export const useEditorStore = create<EditorState>((set) => {
         selectedUiNodeId: state.selectedUiNodeId === nodeId ? null : state.selectedUiNodeId,
         statusMessage: '已刪除 UI 元件',
       }));
+    },
+
+    moveUiNodeOrder: (nodeId, direction) => {
+      const { activeUiScreenId } = useEditorStore.getState();
+      let moved = false;
+
+      const moveInList = (nodes: UiNode[]): boolean => {
+        const idx = nodes.findIndex((n) => n.id === nodeId);
+        if (idx >= 0) {
+          const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+          if (targetIdx < 0 || targetIdx >= nodes.length) return false;
+          const a = nodes[idx];
+          const b = nodes[targetIdx];
+          if (a.layout.zIndex !== b.layout.zIndex) {
+            const tmpZ = a.layout.zIndex;
+            a.layout.zIndex = b.layout.zIndex;
+            b.layout.zIndex = tmpZ;
+          }
+          nodes[idx] = b;
+          nodes[targetIdx] = a;
+          return true;
+        }
+        for (const n of nodes) {
+          if (moveInList(n.children)) return true;
+        }
+        return false;
+      };
+
+      mutateBundle((draft) => {
+        const screen = draft.uiScreens[activeUiScreenId];
+        if (!screen) return;
+        moved = moveInList(screen.nodes);
+      });
+
+      if (moved) {
+        set({ statusMessage: direction === 'up' ? '已上移 UI 圖層' : '已下移 UI 圖層' });
+      }
     },
   };
 });
